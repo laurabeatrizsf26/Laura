@@ -1,18 +1,11 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { PomodoroSession, WorkspaceState } from '../types';
 
-// Retrieve environment or user-configured Supabase variables
-const envUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
-const envKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
-
 // Optional fallback to localStorage if configured at runtime
 const storedUrl =
   typeof window !== 'undefined' ? (localStorage.getItem('laurea_supabase_url') || '').trim() : '';
 const storedKey =
   typeof window !== 'undefined' ? (localStorage.getItem('laurea_supabase_anon_key') || '').trim() : '';
-
-const rawUrl = envUrl || storedUrl;
-const rawKey = envKey || storedKey;
 
 const isValidUrl = (url: string) => {
   if (!url) return false;
@@ -33,8 +26,8 @@ const isPlaceholderValue = (val: string) =>
   val.includes('YOUR_PROJECT_ID') ||
   val.includes('YOUR_SUPABASE_ANON_KEY');
 
-export const SUPABASE_URL = isValidUrl(rawUrl) ? rawUrl : '';
-export const SUPABASE_ANON_KEY = (rawKey && !isPlaceholderValue(rawKey)) ? rawKey : '';
+export const SUPABASE_URL = isValidUrl(storedUrl) ? storedUrl : '';
+export const SUPABASE_ANON_KEY = (storedKey && !isPlaceholderValue(storedKey)) ? storedKey : '';
 
 export const isSupabaseConfigured = Boolean(
   SUPABASE_URL && SUPABASE_ANON_KEY && !isPlaceholderValue(SUPABASE_URL)
@@ -57,8 +50,8 @@ export interface CloudSyncState {
   updatedBy: string;
 }
 
-const TABLE_NAME = (import.meta.env.VITE_SUPABASE_TABLE || '').trim() || 'laurea_workspace';
-const RECORD_ID = (import.meta.env.VITE_SUPABASE_RECORD_ID || '').trim() || 'default';
+const TABLE_NAME = 'laurea_workspace';
+const RECORD_ID = 'default';
 
 /**
  * Loads workspace and pomodoro sessions from private Supabase cloud.

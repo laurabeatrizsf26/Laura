@@ -1,16 +1,6 @@
 import { CLIENT_SESSION_ID } from './supabase';
 
 export function getApiBaseUrl(): string {
-  const raw = (import.meta.env.VITE_API_BASE_URL || '').trim();
-  if (!raw) return '';
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return parsed.origin;
-    }
-  } catch {
-    // Ignore invalid VITE_API_BASE_URL
-  }
   return '';
 }
 
