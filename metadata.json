@@ -1,0 +1,8 @@
+{
+  "name": "Remix Laurëa",
+  "description": "Meu caderno de estudos autoral — plataforma editorial de engenharia de estudos jurídicos com análise algorítmica de edital, repetição espaçada adaptativa e controle de estudos avançado.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

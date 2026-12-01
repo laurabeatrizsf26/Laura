@@ -1,0 +1,39 @@
+﻿id_origem;disciplina_original;total_questoes;acertos;erros;percentual_acertos_original;percentual_erros_original;percentual_acertos_calculado;percentual_erros_calculado;campo_original_nao_identificado
+desempenho-001;AFO, Direito Financeiro e Contabilidade Pública;219;171;48;79;21;78.08;21.92;1
+desempenho-002;Administração Geral e Pública;344;289;55;85;15;84.01;15.99;1
+desempenho-003;Administração de Recursos Materiais;1;0;1;0;100;0.0;100.0;1
+desempenho-004;Atualidades e Conhecimentos Gerais;114;106;8;93;7;92.98;7.02;1
+desempenho-005;Biologia e Biomedicina;7;5;2;72;28;71.43;28.57;1
+desempenho-006;Ciências Políticas;124;100;24;81;19;80.65;19.35;1
+desempenho-007;Ciências Sociais;8;5;3;63;37;62.5;37.5;1
+desempenho-008;Criminalística e Medicina Legal;8;2;6;25;75;25.0;75.0;1
+desempenho-009;Criminologia;1;1;0;100;0;100.0;0.0;1
+desempenho-010;Direito Administrativo (Doutrina e Leis Federais);792;682;110;87;13;86.11;13.89;1
+desempenho-011;Direito Administrativo Estadual e do DF;18;14;4;78;22;77.78;22.22;1
+desempenho-012;Direito Ambiental;21;17;4;81;19;80.95;19.05;1
+desempenho-013;Direito Civil;694;596;98;86;14;85.88;14.12;1
+desempenho-014;Direito Constitucional (CF/1988 e Doutrina);649;546;103;85;15;84.13;15.87;1
+desempenho-015;Direito Constitucional Estadual e Distrital;10;8;2;80;20;80.0;20.0;1
+desempenho-016;Direito Digital;209;191;18;92;8;91.39;8.61;1
+desempenho-017;Direito Empresarial (Comercial);2;1;1;50;50;50.0;50.0;1
+desempenho-018;Direito Penal;133;94;39;71;29;70.68;29.32;1
+desempenho-019;Direito Processual Civil;331;278;53;84;16;83.99;16.01;1
+desempenho-020;Direito Processual Penal;69;39;30;57;43;56.52;43.48;1
+desempenho-021;Direito Tributário;28;22;6;79;21;78.57;21.43;1
+desempenho-022;Direito da Criança e do Adolescente;158;144;14;92;8;91.14;8.86;1
+desempenho-023;Direito do Trabalho;15;9;6;60;40;60.0;40.0;1
+desempenho-024;Direitos Humanos;11;7;4;64;36;63.64;36.36;1
+desempenho-025;Gestão de Projetos (PMBOK);182;156;26;86;14;85.71;14.29;1
+desempenho-026;História;21;16;5;77;23;76.19;23.81;1
+desempenho-027;Informática;67;59;8;89;11;88.06;11.94;1
+desempenho-028;Legislação Civil e Processual Civil Especial;17;16;1;95;5;94.12;5.88;1
+desempenho-029;Legislação Específica dos Tribunais Estaduais;8;5;3;63;37;62.5;37.5;1
+desempenho-030;Legislação Específica dos Tribunais Federais;1;1;0;100;0;100.0;0.0;1
+desempenho-031;Legislação Penal e Processual Penal Especial;81;73;8;91;9;90.12;9.88;1
+desempenho-032;Legislação das Casas Legislativas;675;596;79;89;11;88.3;11.7;1
+desempenho-033;Língua Portuguesa (Português);391;303;88;78;22;77.49;22.51;1
+desempenho-034;Psicologia;2;2;0;100;0;100.0;0.0;1
+desempenho-035;Segurança Privada e Transportes;2;2;0;100;0;100.0;0.0;1
+desempenho-036;Serviço Social;1;1;0;100;0;100.0;0.0;1
+desempenho-037;TI - Ciência de Dados e Inteligência Artificial;66;53;13;81;19;80.3;19.7;1
+desempenho-038;Ética no Serviço Público;7;6;1;86;14;85.71;14.29;1

@@ -1,0 +1,291 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #FFFDFB;
+  --surface-card: #FFFFFF;
+  --surface-card-solid: #FFFFFF;
+  --surface-muted: #FFF9FC;
+  --text-primary: #3B323A;
+  --text-secondary: #7D707B;
+  --border-subtle: #F3EAEF;
+
+  --accent-primary: #EC4899;
+  --accent-secondary: #9333EA;
+  --blob-top: #FCE7F3;
+  --blob-bottom: #F3E8FF;
+  --blob-opacity: 0.6;
+  --highlight-bg: linear-gradient(120deg, rgba(252, 231, 243, 0.9) 0%, rgba(243, 232, 255, 0.9) 100%);
+
+  --font-editorial: 'Playfair Display', Georgia, serif;
+  --font-ui: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --ui-font-size: 16px;
+  --card-radius: 24px;
+  --card-shadow: 0 4px 20px -8px rgba(59, 50, 58, 0.05);
+  --card-backdrop: none;
+
+  --pink-surface: #FCE7F3;
+  --pink-accent: #EC4899;
+  --lavender-surface: #F3E8FF;
+  --lavender-accent: #9333EA;
+  --peach-surface: #FFEDD5;
+  --peach-accent: #F97316;
+  --mint-surface: #DCFCE7;
+  --mint-accent: #10B981;
+  --butter-surface: #FEF9C3;
+  --butter-accent: #EAB308;
+
+  --wallpaper-image: none;
+  --wallpaper-size: auto;
+  --wallpaper-repeat: no-repeat;
+  --wallpaper-position: center;
+  --wallpaper-opacity: 0;
+  --wallpaper-blur: none;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: var(--ui-font-size);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 220ms ease, color 220ms ease;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: transparent;
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-editorial {
+    font-family: var(--font-editorial);
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-editorial);
+}
+
+.font-sans-ui {
+  font-family: var(--font-ui);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom or textured site wallpaper layer */
+.laurea-wallpaper-layer {
+  position: fixed;
+  inset: -24px;
+  z-index: -2;
+  pointer-events: none;
+  background-image: var(--wallpaper-image);
+  background-size: var(--wallpaper-size);
+  background-repeat: var(--wallpaper-repeat);
+  background-position: var(--wallpaper-position);
+  opacity: var(--wallpaper-opacity);
+  filter: var(--wallpaper-blur);
+  transition: opacity 220ms ease, filter 220ms ease;
+}
+
+/* Ambient blurred background blobs */
+.ambient-blob-pink {
+  position: fixed;
+  top: -120px;
+  left: -120px;
+  width: 520px;
+  height: 520px;
+  border-radius: 9999px;
+  background: var(--blob-top);
+  filter: blur(80px);
+  opacity: var(--blob-opacity);
+  z-index: -1;
+  pointer-events: none;
+  transition: background 240ms ease, opacity 240ms ease;
+}
+
+.ambient-blob-lavender {
+  position: fixed;
+  bottom: -140px;
+  right: -120px;
+  width: 560px;
+  height: 560px;
+  border-radius: 9999px;
+  background: var(--blob-bottom);
+  filter: blur(80px);
+  opacity: var(--blob-opacity);
+  z-index: -1;
+  pointer-events: none;
+  transition: background 240ms ease, opacity 240ms ease;
+}
+
+/* Subtle pastel highlight underline */
+.editorial-highlight {
+  background: var(--highlight-bg);
+  padding: 0 0.28em;
+  border-radius: 0.35em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* Editorial card style - single elevation */
+.laurea-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--card-radius);
+  box-shadow: var(--card-shadow);
+  backdrop-filter: var(--card-backdrop);
+  -webkit-backdrop-filter: var(--card-backdrop);
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-radius 200ms ease,
+    background-color 200ms ease;
+}
+
+.laurea-card-interactive:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 28px -10px rgba(59, 50, 58, 0.08);
+}
+
+/* Live theme propagation when user customizes palette/colors */
+html[data-laurea-customized="true"] .bg-\[\#FFFDFB\] {
+  background-color: var(--bg-canvas);
+}
+
+html[data-laurea-customized="true"] .bg-\[\#FFFDFB\]\/90 {
+  background-color: color-mix(in srgb, var(--bg-canvas) 90%, transparent);
+}
+
+html[data-laurea-customized="true"] .border-\[\#F3EAEF\] {
+  border-color: var(--border-subtle);
+}
+
+html[data-laurea-customized="true"] .divide-\[\#F3EAEF\] > :not(:last-child) {
+  border-color: var(--border-subtle);
+}
+
+html[data-laurea-customized="true"] .text-\[\#3B323A\] {
+  color: var(--text-primary);
+}
+
+html[data-laurea-customized="true"] .text-\[\#7D707B\] {
+  color: var(--text-secondary);
+}
+
+html[data-laurea-customized="true"] .text-\[\#EC4899\] {
+  color: var(--accent-primary);
+}
+
+html[data-laurea-customized="true"] .bg-\[\#EC4899\] {
+  background-color: var(--accent-primary);
+}
+
+html[data-laurea-customized="true"] .text-\[\#9333EA\] {
+  color: var(--accent-secondary);
+}
+
+html[data-laurea-customized="true"] .bg-\[\#9333EA\] {
+  background-color: var(--accent-secondary);
+}
+
+html[data-laurea-dark="true"] .bg-white {
+  background-color: var(--surface-card-solid);
+}
+
+html[data-laurea-dark="true"] .bg-\[\#3B323A\] {
+  background-color: var(--accent-primary);
+  color: #1A151B;
+}
+
+html[data-laurea-dark="true"] input,
+html[data-laurea-dark="true"] select,
+html[data-laurea-dark="true"] textarea {
+  color: var(--text-primary);
+  background-color: var(--surface-muted);
+  border-color: var(--border-subtle);
+}
+
+html[data-laurea-dark="true"] .bg-\[\#FCE7F3\]\/45,
+html[data-laurea-dark="true"] .bg-\[\#F3E8FF\]\/50,
+html[data-laurea-dark="true"] .bg-\[\#DCFCE7\]\/50,
+html[data-laurea-dark="true"] .bg-\[\#FEF9C3\]\/65,
+html[data-laurea-dark="true"] .bg-\[\#FEF9C3\]\/45,
+html[data-laurea-dark="true"] .bg-\[\#F9F4F7\] {
+  background-color: var(--surface-muted);
+}
+
+/* Custom accent checkbox */
+.laurea-checkbox {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 7px;
+  border: 1.5px solid #D9C8D3;
+  background-color: var(--surface-card-solid);
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  flex-shrink: 0;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.laurea-checkbox:hover {
+  border-color: var(--accent-primary);
+}
+
+.laurea-checkbox:checked {
+  background-color: var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+.laurea-checkbox:checked::after {
+  content: "";
+  width: 10px;
+  height: 6px;
+  border-left: 2px solid #FFFFFF;
+  border-bottom: 2px solid #FFFFFF;
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+
+/* 3D Flashcard flip utilities */
+.flashcard-perspective {
+  perspective: 1200px;
+}
+
+.flashcard-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.flashcard-inner.is-flipped {
+  transform: rotateY(180deg);
+}
+
+.flashcard-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flashcard-face-back {
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .laurea-card,
+  .laurea-card-interactive:hover,
+  .flashcard-inner {
+    transition: none;
+    transform: none;
+  }
+}

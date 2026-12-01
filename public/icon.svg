@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="128" fill="#FFFDFB"/>
+  <circle cx="256" cy="256" r="210" fill="#FCE7F3" fill-opacity="0.5"/>
+  <circle cx="256" cy="256" r="185" stroke="#EC4899" stroke-opacity="0.3" stroke-width="2" stroke-dasharray="6 6"/>
+  <circle cx="256" cy="256" r="165" stroke="#9333EA" stroke-opacity="0.25" stroke-width="1.5"/>
+
+  <!-- Stylized L letterform -->
+  <path d="M 180 140 L 235 140 L 235 340 L 330 340 C 350 340 355 325 355 315 L 355 310 L 365 310 L 365 365 L 180 365 L 180 345 L 200 345 L 200 160 L 180 160 Z" fill="#3B323A"/>
+
+  <!-- Laurel leaf / Quill flourish -->
+  <path d="M 235 170 C 275 160 315 190 325 230 C 295 235 255 210 235 170 Z" fill="#EC4899" fill-opacity="0.85"/>
+  <path d="M 235 230 C 285 220 325 250 330 295 C 295 295 260 270 235 230 Z" fill="#9333EA" fill-opacity="0.75"/>
+
+  <!-- Spark star -->
+  <circle cx="345" cy="145" r="8" fill="#EC4899"/>
+  <path d="M 345 130 L 345 160 M 330 145 L 360 145" stroke="#EC4899" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
