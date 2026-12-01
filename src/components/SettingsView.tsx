@@ -7,7 +7,6 @@ import {
   Laptop,
   Radio,
   Download,
-  Cloud,
 } from 'lucide-react';
 import { CLIENT_SESSION_ID, isSupabaseConfigured } from '../lib/supabase';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -19,6 +18,8 @@ interface SettingsViewProps {
   lastSyncTime: Date | null;
   syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
   syncMode?: ActiveSyncMode;
+  onExportBackup?: () => void;
+  onImportBackup?: (jsonStr: string) => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -26,6 +27,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   lastSyncTime,
   syncStatus,
   syncMode = isSupabaseConfigured ? 'cloud' : 'local',
+  onExportBackup,
+  onImportBackup,
 }) => {
   const [syncingManual, setSyncingManual] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
@@ -47,7 +50,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   const syncModeBadge = 'Sincronizado';
-
   const syncChannelDescription = 'Navegador + Dispositivo em Tempo Real';
 
   return (
@@ -63,7 +65,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             Configurações & Sincronização
           </h1>
           <p className="text-sm text-[#7D707B] mt-1 max-w-2xl">
-            Gerencie a sincronização em tempo real entre seus dispositivos e instale o Läurea como aplicativo.
+            Gerencie a sincronização entre seus dispositivos e vincule seu celular ao computador.
           </p>
         </div>
       </section>
@@ -147,7 +149,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div className="mt-4 space-y-3 text-xs text-[#7D707B]">
             <p>
-              O Läurea funciona como aplicativo instalável no celular (Android e iOS) e computador, funcionando em qualquer site ou domínio.
+              O Läurea funciona como aplicativo instalável no celular (Android e iOS) e computador.
             </p>
 
             <div className="space-y-2.5 pt-1">
@@ -169,7 +171,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <span>No Computador</span>
                 </div>
                 <p className="text-[11px] leading-relaxed">
-                  Clique no botão de instalação na barra superior ou no ícone na barra de endereço do navegador para abrir em janela dedicada.
+                  Clique no botão de instalação na barra superior ou no ícone na barra de endereço do navegador.
                 </p>
               </div>
             </div>
@@ -186,6 +188,65 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               </div>
             )}
+          </div>
+        </section>
+
+        {/* Column 3: Quick Computer <-> Mobile Linking & Transfer */}
+        <section className="laurea-card p-6 md:col-span-2">
+          <h2 className="font-editorial text-lg font-semibold text-[#3B323A] flex items-center gap-2 pb-3 border-b border-[#F3EAEF]">
+            <RefreshCw className="h-4 w-4 text-[#9333EA]" />
+            Vinculação Rápida entre Computador e Celular
+          </h2>
+
+          <div className="mt-4 space-y-4 text-xs text-[#7D707B]">
+            <p className="leading-relaxed">
+              Como cada navegador ou aplicativo instalado no celular possui armazenamento local próprio, utilize a transferência rápida de backup abaixo para vincular instantaneamente seu celular ao computador:
+            </p>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="rounded-xl border border-[#F3EAEF] bg-[#FFFDFB] p-4 space-y-3">
+                <h3 className="font-semibold text-[#3B323A] text-sm">1. No Computador (Exportar)</h3>
+                <p>Baixe o arquivo de sincronização contendo todas as suas disciplinas, flashcards e progresso atual.</p>
+                {onExportBackup && (
+                  <button
+                    type="button"
+                    onClick={onExportBackup}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#3B323A] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#524650] transition-colors cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Baixar Arquivo de Sincronização (.json)
+                  </button>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-[#F3EAEF] bg-[#FFFDFB] p-4 space-y-3">
+                <h3 className="font-semibold text-[#3B323A] text-sm">2. No Celular (Importar)</h3>
+                <p>Abra o Läurea no celular, toque abaixo e selecione o arquivo baixado para espelhar todo o seu progresso.</p>
+                {onImportBackup && (
+                  <label className="inline-flex items-center gap-2 rounded-xl border border-[#FBCFE8] bg-[#FCE7F3]/60 px-4 py-2.5 text-xs font-semibold text-[#9D174D] hover:bg-[#FCE7F3] transition-colors cursor-pointer">
+                    <Smartphone className="h-3.5 w-3.5" />
+                    Carregar Arquivo no Celular
+                    <input
+                      type="file"
+                      accept=".json"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = (evt) => {
+                          const content = evt.target?.result;
+                          if (typeof content === 'string') {
+                            onImportBackup(content);
+                          }
+                        };
+                        reader.readAsText(file);
+                      }}
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
           </div>
         </section>
       </div>

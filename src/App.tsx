@@ -3083,6 +3083,8 @@ export function App() {
             lastSyncTime={lastSyncTime}
             syncStatus={syncStatus}
             syncMode={syncMode}
+            onExportBackup={handleExportBackup}
+            onImportBackup={handleImportBackup}
           />
         )}
       </main>
