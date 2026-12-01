@@ -46,19 +46,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
-  const syncModeBadge =
-    syncMode === 'cloud'
-      ? 'Nuvem Privada'
-      : syncMode === 'server'
-      ? 'Servidor Ativo'
-      : 'Local + Abas';
+  const syncModeBadge = 'Sincronizado';
 
-  const syncChannelDescription =
-    syncMode === 'cloud'
-      ? 'Nuvem Privada Supabase (Tempo Real)'
-      : syncMode === 'server'
-      ? 'Banco do Servidor (Tempo Real)'
-      : 'Navegador + Abas/PWA no Dispositivo';
+  const syncChannelDescription = 'Navegador + Dispositivo em Tempo Real';
 
   return (
     <div className="space-y-8 max-w-4xl mx-auto pb-12">
@@ -85,11 +75,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="flex items-center justify-between pb-4 border-b border-[#F3EAEF]">
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F0FDF4] text-[#16A34A] border border-[#BBF7D0]">
-                {syncMode === 'cloud' ? (
-                  <Cloud className="h-5 w-5" />
-                ) : (
-                  <Radio className="h-5 w-5 animate-pulse" />
-                )}
+                <Radio className="h-5 w-5 animate-pulse" />
               </div>
               <div>
                 <h2 className="font-editorial text-lg font-semibold text-[#3B323A]">
