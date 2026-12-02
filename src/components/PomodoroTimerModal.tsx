@@ -13,8 +13,9 @@ import {
 } from 'lucide-react';
 import { PomodoroSession, Subject } from '../types';
 import { getThemePalette } from '../utils/theme';
+import { isPomodoroMode, type PomodoroMode } from '../utils/pomodoroMode';
 
-export type PomodoroMode = '25/5' | '50/10';
+export type { PomodoroMode } from '../utils/pomodoroMode';
 export type PomodoroPhase = 'focus' | 'break';
 
 interface PomodoroTimerModalProps {
@@ -195,6 +196,30 @@ export const PomodoroTimerModal: React.FC<PomodoroTimerModalProps> = ({
                 50 / 10 min (Imersão)
               </button>
             </div>
+            <form
+              key={mode}
+              className="mt-2 grid grid-cols-2 gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                const customMode = `${data.get('focus')}/${data.get('rest')}`;
+                if (isPomodoroMode(customMode) && customMode !== mode) onChangeMode(customMode);
+              }}
+            >
+              <label className="text-xs font-medium text-[#7D707B]">
+                Ação (min)
+                <input aria-label="Minutos de ação" name="focus" type="number" min={1} max={9999}
+                  required defaultValue={mode.split('/')[0]} className="mt-1 w-full rounded-lg border border-[#F3EAEF] px-2 py-1" />
+              </label>
+              <label className="text-xs font-medium text-[#7D707B]">
+                Repouso (min)
+                <input aria-label="Minutos de repouso" name="rest" type="number" min={1} max={9999}
+                  required defaultValue={mode.split('/')[1]} className="mt-1 w-full rounded-lg border border-[#F3EAEF] px-2 py-1" />
+              </label>
+              <button type="submit" className="col-span-2 rounded-lg bg-[#F9F4F7] px-2 py-2 text-xs font-semibold">
+                Aplicar tempos
+              </button>
+            </form>
           </div>
 
           <div>

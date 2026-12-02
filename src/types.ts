@@ -135,7 +135,7 @@ export interface PomodoroSession {
   subjectName: string;
   topicId?: string;
   topicTitle?: string;
-  mode: '25/5' | '50/10';
+  mode: import('./utils/pomodoroMode').PomodoroMode;
   focusMinutes: number;
   breakMinutes: number;
   completedAt: string; // ISO
@@ -226,6 +226,7 @@ export interface ActivityLogEntry {
   action: string;
   details: string;
   subjectId?: string;
+  topicId?: string;
   subjectName?: string;
   metricLabel?: string;
   note?: string;
@@ -391,7 +392,7 @@ export interface SessionResumeState {
   pomodoro?: {
     subjectId: string;
     topicId: string;
-    mode: '25/5' | '50/10';
+    mode: import('./utils/pomodoroMode').PomodoroMode;
     phase: 'focus' | 'break';
     secondsLeft: number;
     isOpen: boolean;

@@ -43,8 +43,11 @@ import {
 } from '../utils/questionStats';
 import { PomodoroMode } from './PomodoroTimerModal';
 
+import { QuestionMovements, type LogQuestions } from './QuestionMovements';
+
 interface AnalyticsViewProps {
   workspace: WorkspaceState;
+  onLogQuestions: LogQuestions;
   pomodoroSessions: PomodoroSession[];
   onAddSimulado: (simulado: Omit<SimuladoRecord, 'id'>) => void;
   onUpdateSimulado: (id: string, patch: Partial<SimuladoRecord>) => void;
@@ -63,6 +66,7 @@ interface AnalyticsViewProps {
 
 export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   workspace,
+  onLogQuestions,
   pomodoroSessions,
   onAddSimulado,
   onUpdateSimulado,
@@ -1057,6 +1061,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       </section>
 
       {/* Consolidated Question Performance & Rankings */}
+      <QuestionMovements workspace={workspace} onLogQuestions={onLogQuestions} canLog={isAdmin} />
+
       <section className="laurea-card p-6 space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[#F3EAEF]">
           <div>
