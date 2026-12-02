@@ -34,7 +34,7 @@ import {
   getThemePalette,
   getTopicAttention,
 } from '../utils/theme';
-import { getPomodoroMinutesByTopic, getSubjectRealizedSeconds, getUnifiedStudySessions } from '../utils/studyStats';
+import { getPomodoroMinutesByTopic, getRecordedStudyTime, getSubjectRealizedSeconds, getUnifiedStudySessions } from '../utils/studyStats';
 import { computeStudyHistoryValidation } from '../utils/historyMigration';
 import {
   computeWorkspaceQuestionStats,
@@ -147,7 +147,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const [editSessNotes, setEditSessNotes] = useState('');
 
   // Study hours chart period & dimension filters
-  const [hoursFilter, setHoursFilter] = useState<'dia' | 'semana' | 'mes' | 'total'>('mes');
+  const [hoursFilter, setHoursFilter] = useState<'dia' | 'semana' | 'mes' | 'total'>('dia');
+  const [hoursDate, setHoursDate] = useState(getTodayISO);
   const [hoursSubjectFilter, setHoursSubjectFilter] = useState<string>('all');
   const [hoursModalityFilter, setHoursModalityFilter] = useState<StudyModality | 'all'>('all');
   const [showValidationBreakdown, setShowValidationBreakdown] = useState(false);
@@ -319,285 +320,80 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       }));
   }, [workspace.simulados]);
 
-  // Dynamic validation & modality breakdown from stored studySessions
-  const historyValidation = useMemo(
-    () => computeStudyHistoryValidation(workspace.studySessions ?? []),
-    [workspace.studySessions]
+  const hoursPeriod = useMemo(() => {
+    if (hoursFilter === 'total') return null;
+    const [year, month, day] = hoursDate.split('-').map(Number);
+    const date = new Date(year, month - 1, day);
+    if (hoursFilter === 'dia') return { start: hoursDate, end: hoursDate };
+    if (hoursFilter === 'semana') {
+      const start = addDaysISO(hoursDate, -((date.getDay() + 6) % 7));
+      return { start, end: addDaysISO(start, 6) };
+    }
+    return {
+      start: formatISODate(new Date(year, month - 1, 1)),
+      end: formatISODate(new Date(year, month, 0)),
+    };
+  }, [hoursDate, hoursFilter]);
+
+  const periodLabel = hoursPeriod
+    ? hoursPeriod.start === hoursPeriod.end
+      ? formatDatePTBR(hoursPeriod.start)
+      : `${formatDatePTBR(hoursPeriod.start)} a ${formatDatePTBR(hoursPeriod.end)}`
+    : 'Todo o histórico';
+  const periodRecords = useMemo(
+    () => getRecordedStudyTime(workspace, studySessions).filter((record) =>
+      (!hoursPeriod || (record.date >= hoursPeriod.start && record.date <= hoursPeriod.end)) &&
+      (hoursSubjectFilter === 'all' || record.subjectId === hoursSubjectFilter ||
+        record.relatedSubjectIds?.includes(hoursSubjectFilter)) &&
+      (hoursModalityFilter === 'all' || record.modality === hoursModalityFilter)
+    ).sort((a, b) => b.date.localeCompare(a.date) || b.recordedTime.localeCompare(a.recordedTime)),
+    [workspace, studySessions, hoursPeriod, hoursSubjectFilter, hoursModalityFilter]
   );
 
-  // Aggregate realized study seconds by YYYY-MM-DD with optional subject & modality filters
+  const historyValidation = useMemo(
+    () => computeStudyHistoryValidation(periodRecords),
+    [periodRecords]
+  );
+
   const studyTimeline = useMemo(() => {
-    const todayISO = getTodayISO();
-    const parseLocal = (iso: string): Date => {
-      const [y, m, d] = iso.split('-').map(Number);
-      return new Date(y, (m || 1) - 1, d || 1);
-    };
-
     const secondsByDate = new Map<string, number>();
-    let matchedSessionsCount = 0;
-
-    const addSecondsToDate = (dateISO: string, secs: number) => {
-      if (secs <= 0) return;
-      secondsByDate.set(dateISO, (secondsByDate.get(dateISO) ?? 0) + secs);
-    };
-
-    // 1) Unified study history, including legacy Pomodoro sessions
-    for (const s of studySessions) {
-      if (hoursModalityFilter !== 'all' && s.modality !== hoursModalityFilter) continue;
-      if (
-        hoursSubjectFilter !== 'all' &&
-        s.subjectId !== hoursSubjectFilter &&
-        !s.relatedSubjectIds?.includes(hoursSubjectFilter)
-      ) {
-        continue;
-      }
-      addSecondsToDate(s.date, s.durationSeconds);
-      matchedSessionsCount++;
+    for (const record of periodRecords) {
+      secondsByDate.set(record.date, (secondsByDate.get(record.date) ?? 0) + record.durationSeconds);
     }
-
-    // 3) Completed calendar blocks
-    for (const ev of workspace.calendarEvents) {
-      if (!ev.completed || ev.type === 'prova') continue;
-      const evModality: StudyModality =
-        ev.type === 'questoes' ? 'questoes' : ev.type === 'revisao' ? 'revisao' : 'estudo';
-      if (hoursModalityFilter !== 'all' && evModality !== hoursModalityFilter) continue;
-      if (hoursSubjectFilter !== 'all' && ev.subjectId !== hoursSubjectFilter) continue;
-      addSecondsToDate(ev.date, Math.max(0, ev.durationMinutes) * 60);
-    }
-
-    // 4) Residual manual topic minutes (only when viewing all or estudo)
-    if (hoursModalityFilter === 'all' || hoursModalityFilter === 'estudo') {
-      for (const sub of workspace.subjects) {
-        if (hoursSubjectFilter !== 'all' && sub.id !== hoursSubjectFilter) continue;
-        for (const topic of sub.topics) {
-          const pomAlready = pomMinutesByTopic.get(topic.id) ?? 0;
-          const residual = Math.max(0, topic.studyMinutes - pomAlready);
-          if (residual > 0) {
-            const anchorDate =
-              topic.dataConclusao ||
-              topic.dataInicio ||
-              workspace.planningConfig.startDate ||
-              todayISO;
-            addSecondsToDate(anchorDate, residual * 60);
-          }
-        }
+    const dates = [...secondsByDate.keys()].sort();
+    const totalSeconds = periodRecords.reduce((total, record) => total + record.durationSeconds, 0);
+    const pomodoroSeconds = periodRecords.reduce((total, record) =>
+      total + (record.pomodoroSessionId ? record.durationSeconds : 0), 0);
+    let peakDate = '';
+    let peakSeconds = 0;
+    for (const date of dates) {
+      const seconds = secondsByDate.get(date) ?? 0;
+      if (seconds > peakSeconds) {
+        peakDate = date;
+        peakSeconds = seconds;
       }
     }
 
-    if (hoursSubjectFilter === 'all' && hoursModalityFilter === 'all') {
-      const offsetMins = workspace.kpiAdjustments?.minutesOffset ?? 0;
-      if (offsetMins > 0) {
-        addSecondsToDate(todayISO, offsetMins * 60);
+    if (hoursPeriod) {
+      dates.length = 0;
+      for (let date = hoursPeriod.start; date <= hoursPeriod.end; date = addDaysISO(date, 1)) {
+        dates.push(date);
       }
     }
-
-    // 1) Dia: últimos 30 dias (ou últimos 30 dias com referência à data mais recente / hoje)
-    const dailyData: Array<{
-      label: string;
-      fullLabel: string;
-      horas: number;
-      segundos: number;
-    }> = [];
-    for (let i = 29; i >= 0; i--) {
-      const dISO = addDaysISO(todayISO, -i);
-      const secs = Math.round(secondsByDate.get(dISO) ?? 0);
-      dailyData.push({
-        label: i === 0 ? 'Hoje' : formatShortDatePTBR(dISO),
-        fullLabel: i === 0 ? `Hoje (${formatDatePTBR(dISO)})` : formatDatePTBR(dISO),
-        horas: Number((secs / 3600).toFixed(2)),
-        segundos: secs,
-      });
-    }
-
-    // 2) Semana: últimas 12 semanas (Segunda a Domingo)
-    const todayDt = parseLocal(todayISO);
-    const dayOfWeek = todayDt.getDay();
-    const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-    const currentWeekMondayISO = addDaysISO(todayISO, diffToMonday);
-
-    const weeklyData: Array<{
-      label: string;
-      fullLabel: string;
-      horas: number;
-      segundos: number;
-    }> = [];
-    for (let w = 11; w >= 0; w--) {
-      const weekStartISO = addDaysISO(currentWeekMondayISO, -w * 7);
-      const weekEndISO = addDaysISO(weekStartISO, 6);
-      let secs = 0;
-      for (let d = 0; d < 7; d++) {
-        secs += secondsByDate.get(addDaysISO(weekStartISO, d)) ?? 0;
-      }
-      secs = Math.round(secs);
-      weeklyData.push({
-        label: w === 0 ? 'Atual' : formatShortDatePTBR(weekStartISO),
-        fullLabel:
-          w === 0
-            ? `Semana atual (${formatShortDatePTBR(weekStartISO)} – ${formatShortDatePTBR(weekEndISO)})`
-            : `${formatDatePTBR(weekStartISO)} a ${formatDatePTBR(weekEndISO)}`,
-        horas: Number((secs / 3600).toFixed(2)),
-        segundos: secs,
-      });
-    }
-
-    // 3) Mês: últimos 7 meses (cobrindo Maio–Novembro ou janela móvel)
-    const monthNames = [
-      'jan',
-      'fev',
-      'mar',
-      'abr',
-      'mai',
-      'jun',
-      'jul',
-      'ago',
-      'set',
-      'out',
-      'nov',
-      'dez',
-    ];
-    const monthNamesFull = [
-      'Janeiro',
-      'Fevereiro',
-      'Março',
-      'Abril',
-      'Maio',
-      'Junho',
-      'Julho',
-      'Agosto',
-      'Setembro',
-      'Outubro',
-      'Novembro',
-      'Dezembro',
-    ];
-    const monthlyMap = new Map<string, number>();
-    for (const [dateISO, secs] of secondsByDate.entries()) {
-      const ym = dateISO.slice(0, 7);
-      monthlyMap.set(ym, (monthlyMap.get(ym) ?? 0) + secs);
-    }
-    const monthlyData: Array<{
-      label: string;
-      fullLabel: string;
-      horas: number;
-      segundos: number;
-    }> = [];
-    for (let mOffset = 6; mOffset >= 0; mOffset--) {
-      const ref = new Date(todayDt.getFullYear(), todayDt.getMonth() - mOffset, 1);
-      const ym = `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, '0')}`;
-      const secs = Math.round(monthlyMap.get(ym) ?? 0);
-      monthlyData.push({
-        label: `${monthNames[ref.getMonth()]}/${String(ref.getFullYear()).slice(-2)}`,
-        fullLabel: `${monthNamesFull[ref.getMonth()]} de ${ref.getFullYear()}`,
-        horas: Number((secs / 3600).toFixed(2)),
-        segundos: secs,
-      });
-    }
-
-    // 4) Total: evolução acumulada do início até hoje
-    const sortedDates = Array.from(secondsByDate.keys()).sort((a, b) => a.localeCompare(b));
-    const totalData: Array<{
-      label: string;
-      fullLabel: string;
-      horas: number;
-      segundos: number;
-    }> = [];
-    let runningSecs = 0;
-    if (sortedDates.length === 0) {
-      totalData.push({
-        label: 'Hoje',
-        fullLabel: formatDatePTBR(todayISO),
-        horas: 0,
-        segundos: 0,
-      });
-    } else {
-      for (const dISO of sortedDates) {
-        runningSecs += Math.round(secondsByDate.get(dISO) ?? 0);
-        totalData.push({
-          label: dISO === todayISO ? 'Hoje' : formatShortDatePTBR(dISO),
-          fullLabel: `Acumulado até ${formatDatePTBR(dISO)}`,
-          horas: Number((runningSecs / 3600).toFixed(2)),
-          segundos: runningSecs,
-        });
-      }
-    }
-
-    const totalAllSeconds = Math.round(
-      Array.from(secondsByDate.values()).reduce((sum, v) => sum + v, 0)
-    );
-    const activeDaysCount = sortedDates.length;
-
-    return {
-      dailyData,
-      weeklyData,
-      monthlyData,
-      totalData,
-      totalAllSeconds,
-      activeDaysCount,
-      matchedSessionsCount,
-      sortedDates,
-      secondsByDate,
-    };
-  }, [
-    studySessions,
-    pomMinutesByTopic,
-    workspace.calendarEvents,
-    workspace.subjects,
-    workspace.planningConfig.startDate,
-    workspace.kpiAdjustments,
-    hoursSubjectFilter,
-    hoursModalityFilter,
-  ]);
-
-  const activeHoursSeries = useMemo(() => {
-    if (hoursFilter === 'dia') return studyTimeline.dailyData;
-    if (hoursFilter === 'semana') return studyTimeline.weeklyData;
-    if (hoursFilter === 'mes') return studyTimeline.monthlyData;
-    return studyTimeline.totalData;
-  }, [hoursFilter, studyTimeline]);
-
-  const hoursSummary = useMemo(() => {
-    if (hoursFilter === 'total') {
-      const totalSecs = studyTimeline.totalAllSeconds;
-      const activeDays = studyTimeline.activeDaysCount;
-      let maxDate = '-';
-      let maxSecs = 0;
-      for (const [dISO, secs] of studyTimeline.secondsByDate.entries()) {
-        if (secs > maxSecs) {
-          maxSecs = secs;
-          maxDate = formatShortDatePTBR(dISO);
-        }
-      }
+    let accumulated = 0;
+    const series = dates.map((date) => {
+      const seconds = secondsByDate.get(date) ?? 0;
+      accumulated += seconds;
+      const displayedSeconds = hoursPeriod ? seconds : accumulated;
       return {
-        periodTotalSecs: totalSecs,
-        avgSecs: activeDays > 0 ? Math.round(totalSecs / activeDays) : 0,
-        peakSecs: maxSecs,
-        peakLabel: maxDate,
-        totalCaption: `Total acumulado (${activeDays} dias estudados)`,
-        avgCaption: 'Média por dia estudado',
+        label: formatShortDatePTBR(date),
+        fullLabel: formatDatePTBR(date),
+        horas: displayedSeconds / 3600,
+        segundos: displayedSeconds,
       };
-    }
-
-    const series = activeHoursSeries;
-    const sumSecs = series.reduce((acc, item) => acc + item.segundos, 0);
-    const nonZero = series.filter((item) => item.segundos > 0);
-    const avg = nonZero.length > 0 ? Math.round(sumSecs / nonZero.length) : 0;
-    const peak = series.reduce(
-      (best, curr) => (curr.segundos > best.segundos ? curr : best),
-      { label: '-', fullLabel: '-', horas: 0, segundos: 0 }
-    );
-    const captions: Record<'dia' | 'semana' | 'mes', { total: string; avg: string }> = {
-      dia: { total: 'Total nos últimos 30 dias', avg: 'Média nos dias estudados' },
-      semana: { total: 'Total nas últimas 12 semanas', avg: 'Média nas semanas ativas' },
-      mes: { total: 'Total nos últimos 7 meses', avg: 'Média nos meses ativos' },
-    };
-    return {
-      periodTotalSecs: sumSecs,
-      avgSecs: avg,
-      peakSecs: peak.segundos,
-      peakLabel: peak.label,
-      totalCaption: captions[hoursFilter].total,
-      avgCaption: captions[hoursFilter].avg,
-    };
-  }, [hoursFilter, activeHoursSeries, studyTimeline]);
+    });
+    return { totalSeconds, pomodoroSeconds, averageSeconds: secondsByDate.size ? totalSeconds / secondsByDate.size : 0, peakDate, peakSeconds, series };
+  }, [periodRecords, hoursPeriod]);
 
   const handleSimuladoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -756,8 +552,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               Horas de Estudos Realizadas
             </h2>
             <p className="text-xs text-[#7D707B] mt-0.5">
-              Cálculo dinâmico das {studyTimeline.matchedSessionsCount} sessões registradas,
-              Pomodoros e blocos concluídos ({studyTimeline.activeDaysCount} dias estudados)
+              {periodLabel} · {periodRecords.length} {periodRecords.length === 1 ? 'registro' : 'registros'}
             </p>
           </div>
 
@@ -824,26 +619,45 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
         </div>
 
+        {hoursFilter !== 'total' && (
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="grid gap-1 text-xs font-semibold text-[#3B323A]">
+              {hoursFilter === 'dia' ? 'Data das horas estudadas' : hoursFilter === 'semana' ? 'Data dentro da semana' : 'Data dentro do mês'}
+              <input
+                type="date"
+                value={hoursDate}
+                onChange={(event) => {
+                  if (event.target.value) setHoursDate(event.target.value);
+                }}
+                className="rounded-xl border border-[#F3EAEF] bg-white px-3 py-2"
+              />
+            </label>
+            <button type="button" onClick={() => setHoursDate(getTodayISO())} className="rounded-xl border border-[#F3EAEF] px-3 py-2 text-xs font-semibold">
+              {hoursFilter === 'dia' ? 'Hoje' : hoursFilter === 'semana' ? 'Semana atual' : 'Mês atual'}
+            </button>
+          </div>
+        )}
+
         {/* Period KPI Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-2xl border border-[#F3EAEF] bg-[#FFFDFB] px-4 py-3">
-            <p className="text-[11px] font-medium text-[#7D707B]">{hoursSummary.totalCaption}</p>
+            <p className="text-[11px] font-medium text-[#7D707B]">Horas líquidas no período</p>
             <p className="mt-1 font-editorial text-2xl font-semibold text-[#9333EA] tabular-nums">
-              {formatSecondsToHMS(hoursSummary.periodTotalSecs)}
+              {formatSecondsToHMS(studyTimeline.totalSeconds)}
             </p>
           </div>
           <div className="rounded-2xl border border-[#F3EAEF] bg-[#FFFDFB] px-4 py-3">
-            <p className="text-[11px] font-medium text-[#7D707B]">{hoursSummary.avgCaption}</p>
+            <p className="text-[11px] font-medium text-[#7D707B]">Pomodoro incluído no total</p>
             <p className="mt-1 font-editorial text-2xl font-semibold text-[#3B323A] tabular-nums">
-              {formatSecondsToHMS(hoursSummary.avgSecs)}
+              {formatSecondsToHMS(studyTimeline.pomodoroSeconds)}
             </p>
           </div>
           <div className="rounded-2xl border border-[#F3EAEF] bg-[#FFFDFB] px-4 py-3">
             <p className="text-[11px] font-medium text-[#7D707B]">
-              Melhor marca ({hoursSummary.peakLabel})
+              Melhor dia{studyTimeline.peakDate ? ` (${formatShortDatePTBR(studyTimeline.peakDate)})` : ''}
             </p>
             <p className="mt-1 font-editorial text-2xl font-semibold text-[#EC4899] tabular-nums">
-              {formatSecondsToHMS(hoursSummary.peakSecs)}
+              {formatSecondsToHMS(studyTimeline.peakSeconds)}
             </p>
           </div>
         </div>
@@ -853,7 +667,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           <ResponsiveContainer width="100%" height="100%">
             {hoursFilter === 'total' ? (
               <AreaChart
-                data={activeHoursSeries}
+                data={studyTimeline.series}
                 margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
               >
                 <defs>
@@ -893,7 +707,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               </AreaChart>
             ) : (
               <BarChart
-                data={activeHoursSeries}
+                data={studyTimeline.series}
                 margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#F3EAEF" />
@@ -917,11 +731,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   }}
                 />
                 <Bar dataKey="horas" name="Horas" radius={[10, 10, 0, 0]} fill="#9333EA">
-                  {activeHoursSeries.map((entry, idx) => (
+                  {studyTimeline.series.map((entry, idx) => (
                     <Cell
                       key={`hour_bar_${idx}`}
                       fill={
-                        idx === activeHoursSeries.length - 1
+                        idx === studyTimeline.series.length - 1
                           ? '#EC4899'
                           : entry.segundos > 0
                             ? '#9333EA'
@@ -934,6 +748,37 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             )}
           </ResponsiveContainer>
         </div>
+
+        <details open={hoursFilter !== 'total'} className="border-t border-[#F3EAEF] pt-4">
+          <summary className="cursor-pointer font-semibold text-[#3B323A]">
+            Registros de horas do período ({periodRecords.length})
+          </summary>
+          {periodRecords.length === 0 ? (
+            <p className="mt-3 text-sm text-[#7D707B]">Nenhum registro de horas neste período.</p>
+          ) : (
+            <ul className="mt-3 max-h-96 divide-y divide-[#F3EAEF] overflow-y-auto">
+              {periodRecords.map((record) => (
+                <li key={record.id} className="grid gap-1 py-3 pr-2 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
+                  <div className="min-w-0 break-words">
+                    <p className="font-semibold">
+                      {workspace.subjects.find((subject) => subject.id === record.subjectId)?.name ?? record.originalSubjectName ?? 'Sem disciplina'}
+                      {' · '}{record.pomodoroSessionId ? 'Pomodoro' : record.isImported ? 'Importação' : record.originalCategory || 'Estudo'}
+                    </p>
+                    {record.originalContent && <p className="text-xs text-[#7D707B]">{record.originalContent}</p>}
+                    {record.originalCategory === 'Tempo manual do tópico' && (
+                      <p className="text-xs text-[#7D707B]">{record.originalRecordText}</p>
+                    )}
+                    {record.complementaryNotes && <p className="text-xs text-[#7D707B]">{record.complementaryNotes}</p>}
+                  </div>
+                  <p className="flex flex-wrap gap-x-3 text-xs text-[#7D707B]">
+                    <span>{formatDatePTBR(record.date)}{record.recordedTime ? ` · ${record.recordedTime}` : ''}</span>
+                    <strong className="tabular-nums">{formatSecondsToHMS(record.durationSeconds)}</strong>
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
 
         {/* Modality & Subject Distribution */}
         {historyValidation.totalActivities > 0 && (

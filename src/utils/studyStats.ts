@@ -36,8 +36,9 @@ export function adjustPomodoroTopicMinutes(subjects: Subject[], session: Pomodor
 
 export function getUnifiedStudySessions(workspace: WorkspaceState, pomodoros: PomodoroSession[]) {
   const sessions = new Map((workspace.studySessions ?? []).map((session) => [session.id, session]));
+  const linkedPomodoros = new Set([...sessions.values()].map((session) => session.pomodoroSessionId));
   for (const pomodoro of pomodoros) {
-    if (!sessions.has(pomodoro.id) && Number.isFinite(Date.parse(pomodoro.completedAt))) {
+    if (!linkedPomodoros.has(pomodoro.id) && !sessions.has(pomodoro.id) && Number.isFinite(Date.parse(pomodoro.completedAt))) {
       sessions.set(pomodoro.id, toPomodoroStudyRecord(pomodoro));
     }
   }
@@ -87,6 +88,51 @@ export function getSubjectRealizedSeconds(
   return topicMinutesSec + sessionsSec;
 }
 
+export function getRecordedStudyTime(workspace: WorkspaceState, studySessions: StudySessionRecord[]) {
+  const records = [...studySessions];
+  const pomodoroMinutes = getPomodoroMinutesByTopic(studySessions);
+  const subjectNames = new Map(workspace.subjects.map((subject) => [subject.id, subject.name]));
+
+  for (const event of workspace.calendarEvents) {
+    if (!event.completed || event.type === 'prova') continue;
+    records.push({
+      id: `calendar-${event.id}`,
+      date: event.date,
+      recordedTime: '',
+      durationSeconds: event.durationMinutes * 60,
+      modality: event.type === 'questoes' || event.type === 'revisao' ? event.type : 'estudo',
+      subjectId: event.subjectId,
+      topicId: event.topicId,
+      originalSubjectName: subjectNames.get(event.subjectId ?? '') ?? null,
+      originalContent: event.title,
+      originalCategory: 'Calendário',
+      originalRecordText: 'Bloco concluído no calendário',
+      complementaryNotes: event.notes,
+    });
+  }
+
+  for (const subject of workspace.subjects) {
+    for (const topic of subject.topics) {
+      const minutes = topic.studyMinutes - (pomodoroMinutes.get(topic.id) ?? 0);
+      if (minutes <= 0) continue;
+      records.push({
+        id: `topic-${subject.id}-${topic.id}`,
+        date: topic.dataConclusao || topic.dataInicio || workspace.planningConfig.startDate,
+        recordedTime: '',
+        durationSeconds: minutes * 60,
+        modality: 'estudo',
+        subjectId: subject.id,
+        topicId: topic.id,
+        originalSubjectName: subject.name,
+        originalContent: topic.title,
+        originalCategory: 'Tempo manual do tópico',
+        originalRecordText: 'Tempo acumulado atribuído à data registrada no tópico ou ao início do plano',
+      });
+    }
+  }
+  return records.filter((record) => Number.isFinite(record.durationSeconds) && record.durationSeconds > 0);
+}
+
 /**
  * Computes total realized study seconds across the entire workspace dynamically
  * from stored studySessions, Pomodoro sessions, completed calendar blocks, and residual topic minutes.
@@ -95,36 +141,8 @@ export function getWorkspaceTotalStudySeconds(
   workspace: WorkspaceState,
   pomodoroSessions: PomodoroSession[]
 ): number {
-  const studySessions = getUnifiedStudySessions(workspace, pomodoroSessions);
-  const studySessionSeconds = studySessions.reduce((sum, s) => sum + s.durationSeconds, 0);
-
-  const pomMinutesByTopic = getPomodoroMinutesByTopic(studySessions);
-
-  let completedEventSeconds = 0;
-  for (const ev of workspace.calendarEvents) {
-    if (ev.completed && ev.type !== 'prova') {
-      completedEventSeconds += Math.max(0, ev.durationMinutes) * 60;
-    }
-  }
-
-  let residualTopicSeconds = 0;
-  for (const sub of workspace.subjects) {
-    for (const topic of sub.topics) {
-      const pomAlready = pomMinutesByTopic.get(topic.id) ?? 0;
-      const residualMins = Math.max(0, topic.studyMinutes - pomAlready);
-      residualTopicSeconds += residualMins * 60;
-    }
-  }
-
+  const records = getRecordedStudyTime(workspace, getUnifiedStudySessions(workspace, pomodoroSessions));
+  const recordedSeconds = records.reduce((total, record) => total + record.durationSeconds, 0);
   const offsetSeconds = (workspace.kpiAdjustments?.minutesOffset ?? 0) * 60;
-
-  return Math.max(
-    0,
-    Math.round(
-      studySessionSeconds +
-        completedEventSeconds +
-        residualTopicSeconds +
-        offsetSeconds
-    )
-  );
+  return Math.max(0, Math.round(recordedSeconds + offsetSeconds));
 }

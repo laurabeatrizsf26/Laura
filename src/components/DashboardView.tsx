@@ -117,6 +117,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const totalMinutes = Math.round(totalStudySeconds / 60);
   const studySessions = getUnifiedStudySessions(workspace, pomodoroSessions);
   const totalStudySessionsCount = studySessions.length;
+  const pomodoroSeconds = studySessions.reduce((total, session) =>
+    total + (session.pomodoroSessionId ? session.durationSeconds : 0), 0);
+  const manualAdjustmentSeconds = (workspace.kpiAdjustments?.minutesOffset ?? 0) * 60;
   const uniqueStudyDaysCount = useMemo(() => {
     const dates = new Set<string>();
     studySessions.forEach((s) => {
@@ -306,6 +309,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {totalStudySessionsCount > 0 && (
               <p className="tabular-nums text-[11px] text-[#7D707B] mt-0.5">
                 {totalStudySessionsCount} sessões · {uniqueStudyDaysCount} dias estudados
+              </p>
+            )}
+            <p className="tabular-nums text-[11px] text-[#7D707B] mt-0.5">
+              Inclui {formatSecondsToHMS(pomodoroSeconds)} de Pomodoro
+            </p>
+            {manualAdjustmentSeconds !== 0 && (
+              <p className="tabular-nums text-[11px] text-[#7D707B] mt-0.5">
+                Ajuste manual {manualAdjustmentSeconds < 0 ? '−' : '+'}{formatSecondsToHMS(Math.abs(manualAdjustmentSeconds))}
               </p>
             )}
           </div>
