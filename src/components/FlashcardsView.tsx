@@ -31,6 +31,8 @@ import { apiFetch } from '../lib/api';
 
 interface FlashcardsViewProps {
   subjects: Subject[];
+  onRenameDeck: (id: string, name: string) => void;
+  onDeleteDeck: (id: string) => void;
   flashcards: Flashcard[];
   savedSession?: SessionResumeState['flashcards'];
   onUpdateSession?: (
@@ -229,6 +231,8 @@ function csvEscape(value: string): string {
 
 export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
   subjects,
+  onRenameDeck,
+  onDeleteDeck,
   flashcards,
   savedSession,
   onUpdateSession,
@@ -588,6 +592,28 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
     : getThemePalette('pink');
 
   const totalDueCount = flashcards.filter(isDueToday).length;
+  const selectedDeck = subjects.find((subject) => subject.id === selectedDeckId);
+  const deckDialog = useRef<HTMLDialogElement>(null);
+  const [deckAction, setDeckAction] = useState<'rename' | 'delete' | null>(null);
+  const [deckName, setDeckName] = useState('');
+  const openDeckDialog = (action: 'rename' | 'delete') => {
+    if (!selectedDeck) return;
+    setDeckName(selectedDeck.name);
+    setDeckAction(action);
+    deckDialog.current?.showModal();
+  };
+  const renderDestination = (label: string) => (
+    <label className="block text-xs font-semibold text-[#7D707B]">
+      {label}
+      <select
+        className="mt-2 block w-full max-w-md rounded-xl border border-[#F3EAEF] bg-white px-3 py-2"
+        value={formSubjectId}
+        onChange={(event) => setFormSubjectId(event.target.value)}
+      >
+        {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+      </select>
+    </label>
+  );
 
   return (
     <div className="space-y-8">
@@ -650,80 +676,73 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
       </section>
 
       {/* 2. Baralhos por Matéria */}
-      <section aria-label="Baralhos por matéria">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5">
-          <button
-            type="button"
-            onClick={() => {
+      <section aria-label="Baralhos por matéria" className="laurea-card flex flex-wrap items-end gap-3 p-4">
+        <label className="min-w-0 flex-1 text-xs font-semibold text-[#7D707B]">
+          Disciplina
+          <select
+            className="mt-1 block w-full rounded-xl border border-[#F3EAEF] bg-white px-3 py-2"
+            value={selectedDeckId}
+            onChange={(event) => {
+              const id = event.target.value;
               onUpdateSession?.({
-                selectedDeckId: 'all',
+                selectedDeckId: id,
+                ...(id === 'all' ? {} : { formSubjectId: id }),
                 activeBatteryIds: null,
                 activeBatteryLabel: null,
               });
             }}
-            className={`rounded-[20px] border p-4 text-left transition-all cursor-pointer ${
-              selectedDeckId === 'all' && !activeBatteryIds
-                ? 'border-[#3B323A] bg-white shadow-sm ring-1 ring-[#3B323A]'
-                : 'border-[#F3EAEF] bg-white/80 hover:bg-white'
-            }`}
           >
-            <p className="text-[11px] font-semibold text-[#7D707B]">Todos os Baralhos</p>
-            <p className="font-editorial text-lg font-semibold text-[#3B323A] mt-0.5">
-              Revisão Geral
-            </p>
-            <p className="tabular-nums text-xs font-semibold text-[#EC4899] mt-2">
-              {totalDueCount} para revisar hoje
-            </p>
-          </button>
-
-          {subjects.map((sub) => {
-            const palette = getThemePalette(sub.color);
-            const deckCards = flashcards.filter((c) => c.subjectId === sub.id);
-            const dueCount = deckCards.filter(isDueToday).length;
-            const isSelected = selectedDeckId === sub.id && !activeBatteryIds;
-
-            return (
-              <button
-                key={sub.id}
-                type="button"
-                onClick={() => {
-                  onUpdateSession?.({
-                    selectedDeckId: sub.id,
-                    formSubjectId: sub.id,
-                    activeBatteryIds: null,
-                    activeBatteryLabel: null,
-                  });
-                }}
-                className={`rounded-[20px] border p-4 text-left transition-all cursor-pointer ${
-                  isSelected ? 'shadow-sm ring-2' : 'hover:opacity-95'
-                }`}
-                style={{
-                  backgroundColor: palette.surface,
-                  borderColor: isSelected ? palette.accent : palette.softBorder,
-                  color: palette.textOnSurface,
-                  boxShadow: isSelected ? `0 0 0 1px ${palette.accent}` : undefined,
-                }}
-              >
-                <p className="text-[11px] font-semibold opacity-80">
-                  {deckCards.length} cartão(ões)
-                </p>
-                <p className="font-editorial text-base sm:text-lg font-semibold mt-0.5 truncate">
-                  {sub.name}
-                </p>
-                <p className="tabular-nums text-xs font-bold mt-2">
-                  {dueCount} para revisar hoje
-                </p>
+            <option value="all">Todos os baralhos ({totalDueCount} para revisar)</option>
+            {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
+          </select>
+        </label>
+        {selectedDeck && isAdmin && (
+          <div className="flex gap-2">
+            <button type="button" onClick={() => openDeckDialog('rename')} className="rounded-xl border px-3 py-2 text-xs">Editar</button>
+            <button type="button" onClick={() => openDeckDialog('delete')} className="rounded-xl border px-3 py-2 text-xs text-rose-700">Excluir</button>
+          </div>
+        )}
+        <dialog ref={deckDialog} aria-labelledby="deck-dialog-title" onClose={() => setDeckAction(null)} className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-[#F3EAEF] bg-white p-5 text-[#3B323A] backdrop:bg-black/40">
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            if (!selectedDeck || !deckAction) return;
+            if (deckAction === 'rename') {
+              const name = deckName.trim();
+              if (!name) return;
+              onRenameDeck(selectedDeck.id, name);
+            } else {
+              onDeleteDeck(selectedDeck.id);
+            }
+            deckDialog.current?.close();
+          }} className="space-y-4">
+            <h2 id="deck-dialog-title" className="font-editorial text-xl">
+              {deckAction === 'rename' ? 'Renomear disciplina' : 'Excluir disciplina dos Flashcards'}
+            </h2>
+            {deckAction === 'rename' ? (
+              <label className="block text-sm">
+                Nome da disciplina
+                <input required value={deckName} onChange={(event) => setDeckName(event.target.value)} className="mt-1 block w-full rounded-xl border px-3 py-2" />
+              </label>
+            ) : (
+              <p className="text-sm">O baralho de {selectedDeck?.name} e seus cartões serão excluídos. O edital e o histórico de estudos serão preservados.</p>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" autoFocus onClick={() => deckDialog.current?.close()} className="rounded-xl border px-3 py-2 text-xs">Cancelar</button>
+              <button type="submit" className="rounded-xl bg-[#3B323A] px-3 py-2 text-xs text-white">
+                {deckAction === 'rename' ? 'Salvar' : 'Confirmar exclusão'}
               </button>
-            );
-          })}
-        </div>
+            </div>
+          </form>
+        </dialog>
       </section>
 
       {/* 3. Área Dividida em Duas Colunas */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Criador de Cartões (IA + Anki + Manual) */}
         <div ref={studioRef} className="lg:col-span-5 laurea-card p-6 scroll-mt-24">
-          {isAdmin ? (
+          {isAdmin && !subjects.length ? (
+            <p className="text-sm text-[#7D707B]">Nenhuma disciplina disponível para criar cartões.</p>
+          ) : isAdmin ? (
             <>
               <div className="pb-4 border-b border-[#F3EAEF] space-y-3">
                 <div>
@@ -779,32 +798,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                 <div className="mt-5 space-y-4">
                   {/* Disciplina de destino */}
                   <div>
-                    <span className="block text-xs font-semibold text-[#7D707B] mb-2">
-                      Matéria de Destino da Bateria
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {subjects.map((sub) => {
-                        const palette = getThemePalette(sub.color);
-                        const active = formSubjectId === sub.id;
-                        return (
-                          <button
-                            key={sub.id}
-                            type="button"
-                            onClick={() => setFormSubjectId(sub.id)}
-                            className={`rounded-full px-3 py-1.5 text-xs font-semibold border transition-all cursor-pointer ${
-                              active ? 'ring-2 ring-offset-1' : 'opacity-80 hover:opacity-100'
-                            }`}
-                            style={{
-                              backgroundColor: palette.surface,
-                              color: palette.textOnSurface,
-                              borderColor: active ? palette.accent : palette.softBorder,
-                            }}
-                          >
-                            {sub.name.replace('Direito ', 'Dir. ')}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {renderDestination("Matéria de Destino da Bateria")}
                   </div>
 
                   {/* Formato e Quantidade */}
@@ -1060,32 +1054,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
               ) : creatorMode === 'anki' ? (
                 <div className="mt-5 space-y-4">
                   <div>
-                    <span className="block text-xs font-semibold text-[#7D707B] mb-2">
-                      Matéria de Destino
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {subjects.map((sub) => {
-                        const palette = getThemePalette(sub.color);
-                        const active = formSubjectId === sub.id;
-                        return (
-                          <button
-                            key={sub.id}
-                            type="button"
-                            onClick={() => setFormSubjectId(sub.id)}
-                            className={`rounded-full px-3 py-1.5 text-xs font-semibold border transition-all cursor-pointer ${
-                              active ? 'ring-2 ring-offset-1' : 'opacity-80 hover:opacity-100'
-                            }`}
-                            style={{
-                              backgroundColor: palette.surface,
-                              color: palette.textOnSurface,
-                              borderColor: active ? palette.accent : palette.softBorder,
-                            }}
-                          >
-                            {sub.name.replace('Direito ', 'Dir. ')}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {renderDestination("Matéria de Destino")}
                   </div>
 
                   <div>
@@ -1154,32 +1123,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                 <form onSubmit={handleSaveNewCard} className="mt-5 space-y-4">
             {/* Subject Color Buttons */}
             <div>
-              <span className="block text-xs font-semibold text-[#7D707B] mb-2">
-                Matéria do Direito
-              </span>
-              <div className="flex flex-wrap gap-2">
-                {subjects.map((sub) => {
-                  const palette = getThemePalette(sub.color);
-                  const active = formSubjectId === sub.id;
-                  return (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => setFormSubjectId(sub.id)}
-                      className={`rounded-full px-3 py-1.5 text-xs font-semibold border transition-all cursor-pointer ${
-                        active ? 'ring-2 ring-offset-1' : 'opacity-80 hover:opacity-100'
-                      }`}
-                      style={{
-                        backgroundColor: palette.surface,
-                        color: palette.textOnSurface,
-                        borderColor: active ? palette.accent : palette.softBorder,
-                      }}
-                    >
-                      {sub.name.replace('Direito ', 'Dir. ')}
-                    </button>
-                  );
-                })}
-              </div>
+              {renderDestination("Matéria do Direito")}
             </div>
 
             {/* Card Type Switcher */}

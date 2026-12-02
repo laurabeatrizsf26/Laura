@@ -29,7 +29,7 @@ import {
   getThemePalette,
   getTopicAttention,
 } from '../utils/theme';
-import { getWorkspaceTotalStudySeconds } from '../utils/studyStats';
+import { getUnifiedStudySessions, getWorkspaceTotalStudySeconds } from '../utils/studyStats';
 import {
   computeWorkspaceQuestionStats,
   formatIntPTBR,
@@ -115,14 +115,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Global KPIs (historical imported + topics + optional manual offsets)
   const totalStudySeconds = getWorkspaceTotalStudySeconds(workspace, pomodoroSessions);
   const totalMinutes = Math.round(totalStudySeconds / 60);
-  const totalStudySessionsCount = (workspace.studySessions ?? []).length + pomodoroSessions.length;
+  const studySessions = getUnifiedStudySessions(workspace, pomodoroSessions);
+  const totalStudySessionsCount = studySessions.length;
   const uniqueStudyDaysCount = useMemo(() => {
     const dates = new Set<string>();
-    (workspace.studySessions ?? []).forEach((s) => {
+    studySessions.forEach((s) => {
       if (s.date) dates.add(s.date);
-    });
-    pomodoroSessions.forEach((p) => {
-      if (p.completedAt) dates.add(p.completedAt.slice(0, 10));
     });
     workspace.calendarEvents.forEach((ev) => {
       if (ev.completed && ev.type !== 'prova' && ev.date) {
@@ -130,7 +128,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       }
     });
     return Math.max(1, dates.size);
-  }, [workspace.studySessions, pomodoroSessions, workspace.calendarEvents]);
+  }, [studySessions, workspace.calendarEvents]);
 
   const averageDailyStudySeconds = totalStudySeconds / uniqueStudyDaysCount;
   const questionStats = computeWorkspaceQuestionStats(workspace);
