@@ -172,6 +172,7 @@ export interface StudySessionRecord {
   originId?: string;
   importBatchId?: string;
   importedAt?: string;
+  pomodoroSessionId?: string;
   date: string; // YYYY-MM-DD (America/Campo_Grande)
   recordedTime: string; // HH:MM
   durationSeconds: number;
@@ -416,6 +417,7 @@ export interface WorkspaceState {
   lastActiveDate: string; // YYYY-MM-DD
   kpiAdjustments?: KpiAdjustments;
   flashcards?: Flashcard[];
+  hiddenFlashcardDeckIds?: string[];
   activityLogs?: ActivityLogEntry[];
   studySessions?: StudySessionRecord[];
   importBatches?: StudyImportBatchReport[];

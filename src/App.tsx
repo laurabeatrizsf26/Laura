@@ -79,6 +79,7 @@ import { EditalImporterView } from './components/EditalImporterView';
 import { SubjectsView, UnifiedEditalSubTab } from './components/SubjectsView';
 import { CalendarView } from './components/CalendarView';
 import { FlashcardsView } from './components/FlashcardsView';
+import { adjustPomodoroTopicMinutes, toPomodoroStudyRecord } from './utils/studyStats';
 import { HistoryView } from './components/HistoryView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { DesignStudioModal, StudioSection } from './components/DesignStudioModal';
@@ -246,9 +247,9 @@ function migrateWorkspaceLabels(ws: WorkspaceState): WorkspaceState {
       title: replaceLabel(ev.title),
     })),
     flashcards:
-      Array.isArray(ws.flashcards) && ws.flashcards.length > 0
+      (Array.isArray(ws.flashcards) && (ws.flashcards.length > 0 || ws.hiddenFlashcardDeckIds?.length)
         ? ws.flashcards
-        : createInitialFlashcards(),
+        : createInitialFlashcards()).filter((card) => !ws.hiddenFlashcardDeckIds?.includes(card.subjectId)),
     activityLogs: Array.isArray(ws.activityLogs)
       ? ws.activityLogs
       : createInitialActivityLogs(),
@@ -273,14 +274,8 @@ function prependActivityLog(
 ): ActivityLogEntry[] {
   const newItem: ActivityLogEntry = {
     id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    ...entry,
     timestamp: entry.timestamp ?? new Date().toISOString(),
-    category: entry.category,
-    action: entry.action,
-    details: entry.details,
-    subjectId: entry.subjectId,
-    subjectName: entry.subjectName,
-    metricLabel: entry.metricLabel,
-    note: entry.note,
   };
   return [newItem, ...(existing ?? [])].slice(0, 500);
 }
@@ -1240,7 +1235,8 @@ export function App() {
 
   // Persist completed Pomodoro session to Express DB + update topic study time
   const logCompletedPomodoro = useCallback(
-    async (minutesToLog: number) => {
+    async (durationSeconds: number) => {
+      const minutesToLog = Math.max(1, Math.round(durationSeconds / 60));
       const subject =
         workspace.subjects.find((s) => s.id === pomSubjectId) ?? workspace.subjects[0];
       if (!subject) return;
@@ -1262,10 +1258,12 @@ export function App() {
 
       setPomodoroSessions((prev) => [sessionPayload, ...prev]);
 
+      const studyRecord = toPomodoroStudyRecord(sessionPayload, durationSeconds);
       // Update topic accumulated minutes & auto-set Em Andamento
       const today = getTodayISO();
       setWorkspace((prev) => ({
         ...prev,
+        studySessions: [studyRecord, ...(prev.studySessions ?? [])],
         subjects: prev.subjects.map((sub) => {
           if (sub.id !== subject.id) return sub;
           return {
@@ -1334,32 +1332,30 @@ export function App() {
   useEffect(() => {
     if (!pomRunning) return;
     const timer = window.setInterval(() => {
-      setPomSecondsLeft((prev) => {
-        if (prev <= 1) {
-          if (pomPhase === 'focus') {
-            const fullFocusMins = pomMode === '50/10' ? 50 : 25;
-            void logCompletedPomodoro(fullFocusMins);
-            const nextBreakSecs = (pomMode === '50/10' ? 10 : 5) * 60;
-            setPomPhase('break');
-            return nextBreakSecs;
-          } else {
-            // Break finished -> back to focus ready
-            if (workspace.notificationSettings.soundEnabled) playGentleChime();
-            sendBrowserNotification(
-              'Läurea — Pausa concluída',
-              'Hora de iniciar o próximo bloco de estudo!'
-            );
-            showToast('Pausa encerrada. Pronto para um novo bloco de foco!');
-            setPomRunning(false);
-            setPomPhase('focus');
-            return (pomMode === '50/10' ? 50 : 25) * 60;
-          }
-        }
-        return prev - 1;
-      });
+      setPomSecondsLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [pomRunning, pomPhase, pomMode, logCompletedPomodoro, workspace.notificationSettings.soundEnabled, showToast]);
+  }, [pomRunning]);
+
+  useEffect(() => {
+    if (!pomRunning || pomSecondsLeft > 0) return;
+    if (pomPhase === 'focus') {
+      void logCompletedPomodoro((pomMode === '50/10' ? 50 : 25) * 60);
+      setPomPhase('break');
+      setPomSecondsLeft((pomMode === '50/10' ? 10 : 5) * 60);
+      return;
+    }
+
+    if (workspace.notificationSettings.soundEnabled) playGentleChime();
+    sendBrowserNotification(
+      'Läurea — Pausa concluída',
+      'Hora de iniciar o próximo bloco de estudo!'
+    );
+    showToast('Pausa encerrada. Pronto para um novo bloco de foco!');
+    setPomRunning(false);
+    setPomPhase('focus');
+    setPomSecondsLeft((pomMode === '50/10' ? 50 : 25) * 60);
+  }, [pomRunning, pomSecondsLeft, pomPhase, pomMode, logCompletedPomodoro, workspace.notificationSettings.soundEnabled, showToast]);
 
   const handleStartStudy = useCallback(
     (subjectId: string, topicId?: string, mode: PomodoroMode = '25/5') => {
@@ -1389,8 +1385,9 @@ export function App() {
   const handleCompletePomodoroNow = () => {
     if (pomPhase !== 'focus') return;
     const totalSecs = (pomMode === '50/10' ? 50 : 25) * 60;
-    const elapsedMins = Math.max(1, Math.round((totalSecs - pomSecondsLeft) / 60) || (pomMode === '50/10' ? 50 : 25));
-    void logCompletedPomodoro(elapsedMins);
+    const elapsedSeconds = Math.max(0, totalSecs - pomSecondsLeft);
+    if (!elapsedSeconds) return;
+    void logCompletedPomodoro(elapsedSeconds);
     setPomPhase('break');
     setPomSecondsLeft((pomMode === '50/10' ? 10 : 5) * 60);
     setPomRunning(true);
@@ -2188,9 +2185,21 @@ export function App() {
     patch: { focusMinutes?: number; notes?: string }
   ) => {
     const targetSession = pomodoroSessions.find((s) => s.id === id);
-    setPomodoroSessions((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+    if (!targetSession) return;
+    const updatedSession = { ...targetSession, ...patch };
+    setPomodoroSessions((prev) => prev.map((s) => (s.id === id ? updatedSession : s)));
     setWorkspace((prev) => ({
       ...prev,
+      subjects: adjustPomodoroTopicMinutes(prev.subjects, targetSession, updatedSession.focusMinutes - targetSession.focusMinutes),
+      studySessions: (prev.studySessions ?? []).map((record) =>
+        record.pomodoroSessionId === id
+          ? {
+              ...record,
+              durationSeconds: patch.focusMinutes === undefined ? record.durationSeconds : patch.focusMinutes * 60,
+              complementaryNotes: updatedSession.notes,
+            }
+          : record
+      ),
       activityLogs: prependActivityLog(prev.activityLogs, {
         category: 'pomodoro',
         action: 'Sessão Pomodoro editada',
@@ -2222,9 +2231,12 @@ export function App() {
 
   const handleDeletePomodoroSession = async (id: string) => {
     const targetSession = pomodoroSessions.find((s) => s.id === id);
+    if (!targetSession) return;
     setPomodoroSessions((prev) => prev.filter((s) => s.id !== id));
     setWorkspace((prev) => ({
       ...prev,
+      subjects: adjustPomodoroTopicMinutes(prev.subjects, targetSession, -targetSession.focusMinutes),
+      studySessions: (prev.studySessions ?? []).filter((record) => record.pomodoroSessionId !== id),
       activityLogs: prependActivityLog(prev.activityLogs, {
         category: 'pomodoro',
         action: 'Sessão Pomodoro removida',
@@ -2325,6 +2337,21 @@ export function App() {
       // ignore
     }
     showToast('Dados iniciais do edital exemplo restaurados.');
+  };
+
+  const handleDeleteFlashcardDeck = (subjectId: string) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      hiddenFlashcardDeckIds: [...new Set([...(prev.hiddenFlashcardDeckIds ?? []), subjectId])],
+      flashcards: (prev.flashcards ?? []).filter((card) => card.subjectId !== subjectId),
+    }));
+    handleUpdateFlashcardsSession({
+      selectedDeckId: 'all',
+      formSubjectId: undefined,
+      activeBatteryIds: null,
+      activeBatteryLabel: null,
+    });
+    showToast('Baralho removido.');
   };
 
   const handleAddFlashcard = (
@@ -3071,7 +3098,9 @@ export function App() {
 
         {activeTab === 'flashcards' && (
           <FlashcardsView
-            subjects={workspace.subjects}
+            subjects={workspace.subjects.filter((subject) => !workspace.hiddenFlashcardDeckIds?.includes(subject.id))}
+            onRenameDeck={(id, name) => handleUpdateSubject(id, { name })}
+            onDeleteDeck={handleDeleteFlashcardDeck}
             flashcards={workspace.flashcards ?? []}
             savedSession={workspace.sessionState?.flashcards}
             onUpdateSession={handleUpdateFlashcardsSession}
@@ -3088,7 +3117,7 @@ export function App() {
         {activeTab === 'historico' && (
           <HistoryView
             logs={workspace.activityLogs ?? []}
-            studySessions={workspace.studySessions ?? []}
+            studySessions={(workspace.studySessions ?? []).filter((s) => !s.pomodoroSessionId)}
             importBatches={workspace.importBatches ?? []}
             questionImportBatches={workspace.questionImportBatches ?? []}
             workspace={workspace}
