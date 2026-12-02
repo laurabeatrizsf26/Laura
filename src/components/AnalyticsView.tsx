@@ -147,8 +147,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const [editSessNotes, setEditSessNotes] = useState('');
 
   // Study hours chart period & dimension filters
-  const [hoursFilter, setHoursFilter] = useState<'dia' | 'semana' | 'mes' | 'total'>('dia');
+  const [hoursFilter, setHoursFilter] = useState<'dia' | 'semana' | 'mes' | 'intervalo' | 'total'>('dia');
   const [hoursDate, setHoursDate] = useState(getTodayISO);
+  const [hoursStart, setHoursStart] = useState(getTodayISO);
+  const [hoursEnd, setHoursEnd] = useState(getTodayISO);
+  const validHoursRange = Boolean(hoursStart && hoursEnd && hoursStart <= hoursEnd);
   const [hoursSubjectFilter, setHoursSubjectFilter] = useState<string>('all');
   const [hoursModalityFilter, setHoursModalityFilter] = useState<StudyModality | 'all'>('all');
   const [showValidationBreakdown, setShowValidationBreakdown] = useState(false);
@@ -322,6 +325,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
   const hoursPeriod = useMemo(() => {
     if (hoursFilter === 'total') return null;
+    if (hoursFilter === 'intervalo') return { start: hoursStart, end: hoursEnd };
     const [year, month, day] = hoursDate.split('-').map(Number);
     const date = new Date(year, month - 1, day);
     if (hoursFilter === 'dia') return { start: hoursDate, end: hoursDate };
@@ -333,21 +337,22 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       start: formatISODate(new Date(year, month - 1, 1)),
       end: formatISODate(new Date(year, month, 0)),
     };
-  }, [hoursDate, hoursFilter]);
+  }, [hoursDate, hoursFilter, hoursStart, hoursEnd]);
 
-  const periodLabel = hoursPeriod
+  const showHoursResults = hoursFilter !== 'intervalo' || validHoursRange;
+  const periodLabel = showHoursResults && hoursPeriod
     ? hoursPeriod.start === hoursPeriod.end
       ? formatDatePTBR(hoursPeriod.start)
       : `${formatDatePTBR(hoursPeriod.start)} a ${formatDatePTBR(hoursPeriod.end)}`
-    : 'Todo o histórico';
+    : hoursFilter === 'total' ? 'Todo o histórico' : 'Selecione um intervalo válido';
   const periodRecords = useMemo(
     () => getRecordedStudyTime(workspace, studySessions).filter((record) =>
-      (!hoursPeriod || (record.date >= hoursPeriod.start && record.date <= hoursPeriod.end)) &&
+      showHoursResults && (!hoursPeriod || (record.date >= hoursPeriod.start && record.date <= hoursPeriod.end)) &&
       (hoursSubjectFilter === 'all' || record.subjectId === hoursSubjectFilter ||
         record.relatedSubjectIds?.includes(hoursSubjectFilter)) &&
       (hoursModalityFilter === 'all' || record.modality === hoursModalityFilter)
     ).sort((a, b) => b.date.localeCompare(a.date) || b.recordedTime.localeCompare(a.recordedTime)),
-    [workspace, studySessions, hoursPeriod, hoursSubjectFilter, hoursModalityFilter]
+    [workspace, studySessions, showHoursResults, hoursPeriod, hoursSubjectFilter, hoursModalityFilter]
   );
 
   const historyValidation = useMemo(
@@ -374,7 +379,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       }
     }
 
-    if (hoursPeriod) {
+    if (showHoursResults && hoursPeriod && hoursPeriod.end <= addDaysISO(hoursPeriod.start, 91)) {
       dates.length = 0;
       for (let date = hoursPeriod.start; date <= hoursPeriod.end; date = addDaysISO(date, 1)) {
         dates.push(date);
@@ -392,8 +397,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         segundos: displayedSeconds,
       };
     });
-    return { totalSeconds, pomodoroSeconds, averageSeconds: secondsByDate.size ? totalSeconds / secondsByDate.size : 0, peakDate, peakSeconds, series };
-  }, [periodRecords, hoursPeriod]);
+    return { totalSeconds, pomodoroSeconds, peakDate, peakSeconds, series };
+  }, [periodRecords, hoursPeriod, showHoursResults]);
 
   const handleSimuladoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -552,7 +557,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               Horas de Estudos Realizadas
             </h2>
             <p className="text-xs text-[#7D707B] mt-0.5">
-              {periodLabel} · {periodRecords.length} {periodRecords.length === 1 ? 'registro' : 'registros'}
+              {periodLabel}{showHoursResults && ` · ${periodRecords.length} ${periodRecords.length === 1 ? 'registro' : 'registros'}`}
             </p>
           </div>
 
@@ -587,13 +592,14 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             <div
               role="tablist"
               aria-label="Filtro de período das horas estudadas"
-              className="inline-flex items-center rounded-full border border-[#F3EAEF] bg-[#FFFDFB] p-1"
+              className="inline-flex flex-wrap items-center rounded-2xl border border-[#F3EAEF] bg-[#FFFDFB] p-1"
             >
               {(
                 [
                   { id: 'dia', label: 'Dia' },
                   { id: 'semana', label: 'Semana' },
                   { id: 'mes', label: 'Mês' },
+                  { id: 'intervalo', label: 'Intervalo' },
                   { id: 'total', label: 'Total' },
                 ] as const
               ).map((opt) => {
@@ -619,7 +625,37 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
         </div>
 
-        {hoursFilter !== 'total' && (
+        {hoursFilter === 'intervalo' && (
+          <div>
+            <div className="flex flex-wrap gap-3">
+              <label className="grid gap-1 text-xs font-semibold text-[#3B323A]">
+                Data inicial
+                <input
+                  type="date"
+                  value={hoursStart}
+                  onChange={(event) => setHoursStart(event.target.value)}
+                  className="rounded-xl border border-[#F3EAEF] bg-white px-3 py-2"
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-semibold text-[#3B323A]">
+                Data final
+                <input
+                  type="date"
+                  value={hoursEnd}
+                  onChange={(event) => setHoursEnd(event.target.value)}
+                  className="rounded-xl border border-[#F3EAEF] bg-white px-3 py-2"
+                />
+              </label>
+            </div>
+            {!validHoursRange && (
+              <p role="alert" className="mt-2 text-sm text-rose-700">
+                Informe as duas datas. A data final deve ser igual ou posterior à inicial.
+              </p>
+            )}
+          </div>
+        )}
+
+        {hoursFilter !== 'total' && hoursFilter !== 'intervalo' && (
           <div className="flex flex-wrap items-end gap-2">
             <label className="grid gap-1 text-xs font-semibold text-[#3B323A]">
               {hoursFilter === 'dia' ? 'Data das horas estudadas' : hoursFilter === 'semana' ? 'Data dentro da semana' : 'Data dentro do mês'}
@@ -639,7 +675,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         )}
 
         {/* Period KPI Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div hidden={!showHoursResults} className={showHoursResults ? 'grid grid-cols-1 sm:grid-cols-3 gap-3' : 'hidden'}>
           <div className="rounded-2xl border border-[#F3EAEF] bg-[#FFFDFB] px-4 py-3">
             <p className="text-[11px] font-medium text-[#7D707B]">Horas líquidas no período</p>
             <p className="mt-1 font-editorial text-2xl font-semibold text-[#9333EA] tabular-nums">
@@ -663,7 +699,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         </div>
 
         {/* Chart Area */}
-        <div className="h-72 w-full">
+        <div className={showHoursResults ? 'h-72 w-full' : 'hidden'}>
           <ResponsiveContainer width="100%" height="100%">
             {hoursFilter === 'total' ? (
               <AreaChart
@@ -749,7 +785,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </ResponsiveContainer>
         </div>
 
-        <details open={hoursFilter !== 'total'} className="border-t border-[#F3EAEF] pt-4">
+        <details hidden={!showHoursResults} open={hoursFilter !== 'total'} className="border-t border-[#F3EAEF] pt-4">
           <summary className="cursor-pointer font-semibold text-[#3B323A]">
             Registros de horas do período ({periodRecords.length})
           </summary>

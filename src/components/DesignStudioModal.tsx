@@ -137,7 +137,7 @@ export const DesignStudioModal: React.FC<DesignStudioModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#3B323A]/25 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex justify-end bg-[#3B323A]/25 pb-[calc(4.75rem+env(safe-area-inset-bottom))] pt-2 backdrop-blur-[2px] sm:pr-2"
       role="dialog"
       aria-modal="true"
       aria-label="Estúdio de Aparência e Design"
@@ -145,7 +145,7 @@ export const DesignStudioModal: React.FC<DesignStudioModalProps> = ({
       {/* Click outside backdrop to close */}
       <div className="flex-1" onClick={onClose} aria-hidden="true" />
 
-      <aside className="relative flex h-full w-full max-w-md flex-col border-l border-[#F3EAEF] bg-white shadow-2xl">
+      <aside className="relative flex h-full min-h-0 w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#F3EAEF] bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#F3EAEF] px-6 py-4">
           <div>
@@ -199,7 +199,7 @@ export const DesignStudioModal: React.FC<DesignStudioModalProps> = ({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5 space-y-6">
           {section === 'cores' && (
             <>
               <div>
@@ -868,7 +868,7 @@ export const DesignStudioModal: React.FC<DesignStudioModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-[#F3EAEF] px-6 py-4 bg-[#FFFDFB]">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#F3EAEF] px-4 py-3 bg-[#FFFDFB] sm:px-6">
           <button
             type="button"
             onClick={onReset}
