@@ -1,3 +1,4 @@
+import { isPomodoroMode, type PomodoroMode } from './src/utils/pomodoroMode';
 import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
@@ -43,7 +44,7 @@ interface PomodoroSessionRecord {
   subjectName: string;
   topicId?: string;
   topicTitle?: string;
-  mode: '25/5' | '50/10';
+  mode: PomodoroMode;
   focusMinutes: number;
   breakMinutes: number;
   completedAt: string;
@@ -233,7 +234,7 @@ async function startServer() {
       subjectName: payload.subjectName.slice(0, 140),
       topicId: typeof payload.topicId === 'string' ? payload.topicId : undefined,
       topicTitle: typeof payload.topicTitle === 'string' ? payload.topicTitle.slice(0, 200) : undefined,
-      mode: payload.mode === '50/10' ? '50/10' : '25/5',
+      mode: isPomodoroMode(payload.mode) ? payload.mode : '25/5',
       focusMinutes: Math.min(240, Math.max(1, Math.round(payload.focusMinutes))),
       breakMinutes: typeof payload.breakMinutes === 'number' ? Math.round(payload.breakMinutes) : 5,
       completedAt:
@@ -275,7 +276,7 @@ async function startServer() {
       subjectName: typeof payload.subjectName === 'string' ? payload.subjectName.slice(0, 140) : existing.subjectName,
       topicId: typeof payload.topicId === 'string' ? payload.topicId : existing.topicId,
       topicTitle: typeof payload.topicTitle === 'string' ? payload.topicTitle.slice(0, 200) : existing.topicTitle,
-      mode: payload.mode === '50/10' || payload.mode === '25/5' ? payload.mode : existing.mode,
+      mode: isPomodoroMode(payload.mode) ? payload.mode : existing.mode,
       focusMinutes:
         typeof payload.focusMinutes === 'number' && payload.focusMinutes > 0
           ? Math.min(360, Math.round(payload.focusMinutes))
