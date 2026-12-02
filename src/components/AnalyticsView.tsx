@@ -34,7 +34,7 @@ import {
   getThemePalette,
   getTopicAttention,
 } from '../utils/theme';
-import { getSubjectRealizedSeconds } from '../utils/studyStats';
+import { getPomodoroMinutesByTopic, getSubjectRealizedSeconds, getUnifiedStudySessions } from '../utils/studyStats';
 import { computeStudyHistoryValidation } from '../utils/historyMigration';
 import {
   computeWorkspaceQuestionStats,
@@ -76,6 +76,59 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   isAdmin = true,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [activityDate, setActivityDate] = useState(getTodayISO);
+  const studySessions = useMemo(
+    () => getUnifiedStudySessions(workspace, pomodoroSessions),
+    [workspace.studySessions, pomodoroSessions]
+  );
+  const pomMinutesByTopic = useMemo(() => getPomodoroMinutesByTopic(studySessions), [studySessions]);
+  const dailyActivities = useMemo(() => {
+    const rows: Array<{ id: string; subject: string; type: string; detail: string; seconds?: number; time?: string; status: string }> = [];
+    const getSubject = (id?: string, fallback?: string | null) =>
+      workspace.subjects.find((subject) => subject.id === id)?.name ?? fallback ?? '—';
+    const modalityLabels: Record<StudyModality, string> = {
+      estudo: 'Estudo', questoes: 'Questões', revisao: 'Revisão', discursiva: 'Discursiva',
+    };
+    for (const session of studySessions) {
+      if (session.date !== activityDate) continue;
+      rows.push({
+        id: `study-${session.id}`,
+        subject: getSubject(session.subjectId, session.originalSubjectName),
+        type: session.pomodoroSessionId ? 'Pomodoro' : modalityLabels[session.modality],
+        detail: session.originalContent ?? '',
+        seconds: session.durationSeconds,
+        time: session.recordedTime,
+        status: session.isImported ? 'Importada' : 'Concluída',
+      });
+    }
+    for (const event of workspace.calendarEvents) {
+      if (event.date !== activityDate || !event.completed) continue;
+      rows.push({
+        id: `calendar-${event.id}`, subject: getSubject(event.subjectId),
+        type: 'Calendário', detail: event.title, seconds: event.durationMinutes * 60, status: 'Concluída',
+      });
+    }
+    for (const simulado of workspace.simulados) {
+      if (simulado.date !== activityDate) continue;
+      rows.push({
+        id: `simulado-${simulado.id}`, subject: '—', type: 'Simulado',
+        detail: simulado.title, seconds: simulado.durationMinutes * 60, status: 'Registrada',
+      });
+    }
+    for (const log of workspace.activityLogs ?? []) {
+      const timestamp = new Date(log.timestamp);
+      if ((log.dateISO ?? formatISODate(timestamp)) !== activityDate) continue;
+      if (log.originId && studySessions.some((session) => session.originId === log.originId)) continue;
+      if (log.category === 'pomodoro' && log.action === 'Sessão Pomodoro concluída') continue;
+      rows.push({
+        id: `log-${log.id}`, subject: getSubject(log.subjectId, log.subjectName),
+        type: log.action, detail: log.details, seconds: log.durationSeconds,
+        time: log.recordedTime ?? timestamp.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+        status: 'Registrada',
+      });
+    }
+    return rows.sort((first, second) => (second.time ?? '').localeCompare(first.time ?? ''));
+  }, [activityDate, studySessions, workspace.activityLogs, workspace.calendarEvents, workspace.simulados, workspace.subjects]);
 
   // New simulado form state
   const [simTitle, setSimTitle] = useState('');
@@ -223,7 +276,14 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             : questionScope === 'sistema'
               ? breakdown?.system
               : breakdown?.accumulated;
-        const sec = getSubjectRealizedSeconds(sub.id, sub.topics, workspace.studySessions);
+        const residualTopics = sub.topics.map((topic) => ({
+          ...topic,
+          studyMinutes: Math.max(0, topic.studyMinutes - (pomMinutesByTopic.get(topic.id) ?? 0)),
+        }));
+        const pomodoroSeconds = studySessions
+          .filter((session) => session.subjectId === sub.id && session.pomodoroSessionId)
+          .reduce((sum, session) => sum + session.durationSeconds, 0);
+        const sec = getSubjectRealizedSeconds(sub.id, residualTopics, studySessions) + pomodoroSeconds;
         const accuracy = bucket?.accuracyPct ?? 0;
         const palette = getThemePalette(sub.color);
         return {
@@ -246,7 +306,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       .filter((item) => item.totalQuestions > 0)
       .sort((a, b) => b.totalQuestions - a.totalQuestions)
       .slice(0, 14);
-  }, [workspace.subjects, workspace.studySessions, workspaceQuestionStats, questionScope]);
+  }, [workspace.subjects, studySessions, pomMinutesByTopic, workspaceQuestionStats, questionScope]);
 
   const simuladoChartData = useMemo(() => {
     return [...workspace.simulados]
@@ -268,18 +328,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   // Aggregate realized study seconds by YYYY-MM-DD with optional subject & modality filters
   const studyTimeline = useMemo(() => {
     const todayISO = getTodayISO();
-    const toLocalDayISO = (raw: string): string => {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-      const dt = new Date(raw);
-      return Number.isNaN(dt.getTime()) ? todayISO : formatISODate(dt);
-    };
     const parseLocal = (iso: string): Date => {
       const [y, m, d] = iso.split('-').map(Number);
       return new Date(y, (m || 1) - 1, d || 1);
     };
 
     const secondsByDate = new Map<string, number>();
-    const pomMinutesByTopic = new Map<string, number>();
     let matchedSessionsCount = 0;
 
     const addSecondsToDate = (dateISO: string, secs: number) => {
@@ -287,8 +341,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       secondsByDate.set(dateISO, (secondsByDate.get(dateISO) ?? 0) + secs);
     };
 
-    // 1) Individual stored study sessions (imported + historical)
-    for (const s of workspace.studySessions ?? []) {
+    // 1) Unified study history, including legacy Pomodoro sessions
+    for (const s of studySessions) {
       if (hoursModalityFilter !== 'all' && s.modality !== hoursModalityFilter) continue;
       if (
         hoursSubjectFilter !== 'all' &&
@@ -299,19 +353,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       }
       addSecondsToDate(s.date, s.durationSeconds);
       matchedSessionsCount++;
-    }
-
-    // 2) Pomodoro sessions
-    if (hoursModalityFilter === 'all' || hoursModalityFilter === 'estudo') {
-      for (const sess of pomodoroSessions) {
-        if (hoursSubjectFilter !== 'all' && sess.subjectId !== hoursSubjectFilter) continue;
-        const mins = Math.max(0, sess.focusMinutes);
-        addSecondsToDate(toLocalDayISO(sess.completedAt), mins * 60);
-        matchedSessionsCount++;
-        if (sess.topicId) {
-          pomMinutesByTopic.set(sess.topicId, (pomMinutesByTopic.get(sess.topicId) ?? 0) + mins);
-        }
-      }
     }
 
     // 3) Completed calendar blocks
@@ -496,8 +537,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       secondsByDate,
     };
   }, [
-    workspace.studySessions,
-    pomodoroSessions,
+    studySessions,
+    pomMinutesByTopic,
     workspace.calendarEvents,
     workspace.subjects,
     workspace.planningConfig.startDate,
@@ -609,6 +650,44 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           Cruzamento entre peso do edital, taxa de acerto, edição de simulados e sessões Pomodoro.
         </p>
       </div>
+
+      <section className="laurea-card p-4 sm:p-6" aria-labelledby="daily-activity-title">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="daily-activity-title" className="font-editorial text-xl font-semibold text-[#3B323A]">
+            Atividades por dia
+          </h2>
+          <label className="flex items-center gap-2 text-xs font-semibold">
+            Data
+            <input
+              type="date"
+              value={activityDate}
+              onChange={(event) => setActivityDate(event.target.value)}
+              className="rounded-xl border border-[#F3EAEF] bg-white px-3 py-2"
+            />
+          </label>
+        </div>
+        {dailyActivities.length ? (
+          <ul className="mt-4 divide-y divide-[#F3EAEF]">
+            {dailyActivities.map((row) => (
+              <li key={row.id} className="grid gap-1 py-3 text-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
+                <div className="min-w-0 break-words">
+                  <p className="font-semibold">{row.type} · {row.subject}</p>
+                  {row.detail && <p className="text-xs text-[#7D707B]">{row.detail}</p>}
+                </div>
+                <p className="flex flex-wrap gap-x-3 text-xs text-[#7D707B]">
+                  <span>{row.time ?? 'Sem horário'}</span>
+                  {row.seconds !== undefined && <span>{formatSecondsToHMS(row.seconds)}</span>}
+                  <span>{row.status}</span>
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-4 text-sm text-[#7D707B]">
+            {activityDate ? 'Nenhuma atividade registrada nesta data.' : 'Selecione uma data.'}
+          </p>
+        )}
+      </section>
 
       {/* Top 5 Topics */}
       <section className="laurea-card p-6">
