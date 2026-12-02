@@ -68,6 +68,7 @@ type ActiveEditor =
   | { type: 'countdown' }
   | { type: 'hours' }
   | { type: 'questions' }
+  | { type: 'questionGoal' }
   | { type: 'event'; eventId: string };
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -347,6 +348,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 ? ` · Sist: +${formatIntPTBR(questionStats.system.total)}`
                 : ''}
             </p>
+            {isAdmin && (
+              <button type="button" className="mt-1 text-xs font-semibold text-[#581C87] hover:underline"
+                onClick={() => {
+                  setEditDailyGoal(workspace.planningConfig.dailyQuestionGoal);
+                  setActiveEditor({ type: 'questionGoal' });
+                }}>
+                Editar meta diária
+              </button>
+            )}
           </div>
 
           <div className="rounded-2xl bg-[#DCFCE7]/50 px-4 py-3.5 relative group">
@@ -611,6 +621,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {activeEditor.type === 'countdown' && 'Editar Contagem & Meta'}
                 {activeEditor.type === 'hours' && 'Editar Horas Líquidas'}
                 {activeEditor.type === 'questions' && 'Editar Questões, Acertos e Erros'}
+                {activeEditor.type === 'questionGoal' && 'Meta diária de questões'}
                 {activeEditor.type === 'event' && 'Editar Tarefa de Hoje'}
               </h3>
               <button
@@ -769,6 +780,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </button>
                   </div>
                 </div>
+              </form>
+            )}
+
+            {activeEditor.type === 'questionGoal' && (
+              <form className="space-y-4" onSubmit={(event) => {
+                event.preventDefault();
+                if (!Number.isSafeInteger(editDailyGoal) || editDailyGoal < 1) return;
+                onUpdatePlanningConfig({ dailyQuestionGoal: editDailyGoal });
+                setActiveEditor(null);
+              }}>
+                <label className="block text-sm font-semibold text-[#7D707B]">
+                  Questões por dia
+                  <input type="number" min={1} required value={editDailyGoal || ''}
+                    onChange={(event) => setEditDailyGoal(Number(event.target.value))}
+                    className="mt-1 block w-full rounded-xl border border-[#F3EAEF] px-3 py-2" />
+                </label>
+                <button type="submit" className="rounded-xl bg-[#3B323A] px-4 py-2 text-sm font-semibold text-white">
+                  Salvar meta
+                </button>
               </form>
             )}
 
