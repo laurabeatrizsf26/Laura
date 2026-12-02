@@ -1,3 +1,4 @@
+import { isPomodoroMode, pomodoroMinutes } from './utils/pomodoroMode';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
 import {
@@ -138,10 +139,10 @@ function loadLivePomodoroStorage(ws: WorkspaceState): LivePomodoroStorage {
     const raw = localStorage.getItem(LS_POMODORO_LIVE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<LivePomodoroStorage>;
-      const mode: PomodoroMode = parsed.mode === '50/10' ? '50/10' : '25/5';
+      const mode: PomodoroMode = isPomodoroMode(parsed.mode) ? parsed.mode : '25/5';
       const phase: PomodoroPhase = parsed.phase === 'break' ? 'break' : 'focus';
       const maxSecs =
-        phase === 'focus' ? (mode === '50/10' ? 50 : 25) * 60 : (mode === '50/10' ? 10 : 5) * 60;
+        pomodoroMinutes(mode, phase) * 60;
       let secondsLeft =
         typeof parsed.secondsLeft === 'number' && parsed.secondsLeft > 0
           ? Math.min(maxSecs, Math.round(parsed.secondsLeft))
@@ -180,10 +181,10 @@ function loadLivePomodoroStorage(ws: WorkspaceState): LivePomodoroStorage {
   }
 
   if (remotePom) {
-    const mode: PomodoroMode = remotePom.mode === '50/10' ? '50/10' : '25/5';
+    const mode: PomodoroMode = isPomodoroMode(remotePom.mode) ? remotePom.mode : '25/5';
     const phase: PomodoroPhase = remotePom.phase === 'break' ? 'break' : 'focus';
     const maxSecs =
-      phase === 'focus' ? (mode === '50/10' ? 50 : 25) * 60 : (mode === '50/10' ? 10 : 5) * 60;
+      pomodoroMinutes(mode, phase) * 60;
     const validSub = ws.subjects.find((s) => s.id === remotePom.subjectId);
     const subjectId = validSub?.id ?? defaultSubId;
     const validTopic = validSub?.topics.find((t) => t.id === remotePom.topicId);
@@ -614,7 +615,7 @@ export function App() {
               setPomTopicId(rp.topicId);
             }
           }
-          if (rp.mode === '25/5' || rp.mode === '50/10') setPomMode(rp.mode);
+          if (isPomodoroMode(rp.mode)) setPomMode(rp.mode);
           if (typeof rp.notes === 'string') setPomNotes(rp.notes);
         }
       } else {
@@ -1241,7 +1242,7 @@ export function App() {
         workspace.subjects.find((s) => s.id === pomSubjectId) ?? workspace.subjects[0];
       if (!subject) return;
       const topic = subject.topics.find((t) => t.id === pomTopicId) ?? subject.topics[0];
-      const breakMins = pomMode === '50/10' ? 10 : 5;
+      const breakMins = pomodoroMinutes(pomMode, 'break');
 
       const sessionPayload: PomodoroSession = {
         id: `pom_${Date.now()}`,
@@ -1340,9 +1341,9 @@ export function App() {
   useEffect(() => {
     if (!pomRunning || pomSecondsLeft > 0) return;
     if (pomPhase === 'focus') {
-      void logCompletedPomodoro((pomMode === '50/10' ? 50 : 25) * 60);
+      void logCompletedPomodoro(pomodoroMinutes(pomMode, 'focus') * 60);
       setPomPhase('break');
-      setPomSecondsLeft((pomMode === '50/10' ? 10 : 5) * 60);
+      setPomSecondsLeft(pomodoroMinutes(pomMode, 'break') * 60);
       return;
     }
 
@@ -1354,11 +1355,11 @@ export function App() {
     showToast('Pausa encerrada. Pronto para um novo bloco de foco!');
     setPomRunning(false);
     setPomPhase('focus');
-    setPomSecondsLeft((pomMode === '50/10' ? 50 : 25) * 60);
+    setPomSecondsLeft(pomodoroMinutes(pomMode, 'focus') * 60);
   }, [pomRunning, pomSecondsLeft, pomPhase, pomMode, logCompletedPomodoro, workspace.notificationSettings.soundEnabled, showToast]);
 
   const handleStartStudy = useCallback(
-    (subjectId: string, topicId?: string, mode: PomodoroMode = '25/5') => {
+    (subjectId: string, topicId?: string, mode: PomodoroMode = pomMode) => {
       const sub = workspace.subjects.find((s) => s.id === subjectId) ?? workspace.subjects[0];
       if (!sub) return;
       const targetTopic = sub.topics.find((t) => t.id === topicId) ?? sub.topics[0];
@@ -1367,29 +1368,29 @@ export function App() {
       if (targetTopic) setPomTopicId(targetTopic.id);
       setPomMode(mode);
       setPomPhase('focus');
-      setPomSecondsLeft((mode === '50/10' ? 50 : 25) * 60);
+      setPomSecondsLeft(pomodoroMinutes(mode, 'focus') * 60);
       setPomRunning(true);
       setPomMinimized(false);
       setPomOpen(true);
     },
-    [workspace.subjects]
+    [workspace.subjects, pomMode]
   );
 
   const handleChangePomMode = (nextMode: PomodoroMode) => {
     setPomMode(nextMode);
     setPomRunning(false);
     setPomPhase('focus');
-    setPomSecondsLeft((nextMode === '50/10' ? 50 : 25) * 60);
+    setPomSecondsLeft(pomodoroMinutes(nextMode, 'focus') * 60);
   };
 
   const handleCompletePomodoroNow = () => {
     if (pomPhase !== 'focus') return;
-    const totalSecs = (pomMode === '50/10' ? 50 : 25) * 60;
+    const totalSecs = pomodoroMinutes(pomMode, 'focus') * 60;
     const elapsedSeconds = Math.max(0, totalSecs - pomSecondsLeft);
     if (!elapsedSeconds) return;
     void logCompletedPomodoro(elapsedSeconds);
     setPomPhase('break');
-    setPomSecondsLeft((pomMode === '50/10' ? 10 : 5) * 60);
+    setPomSecondsLeft(pomodoroMinutes(pomMode, 'break') * 60);
     setPomRunning(true);
   };
 
@@ -1602,15 +1603,18 @@ export function App() {
     subjectId: string,
     topicId: string,
     total: number,
-    correct: number
+    correct: number,
+    date = getTodayISO()
   ) => {
+    const isToday = date === getTodayISO();
     const pct = total > 0 ? Math.round((correct / total) * 100) : 0;
     setWorkspace((prev) => {
       const targetSub = prev.subjects.find((s) => s.id === subjectId);
       const targetTop = targetSub?.topics.find((t) => t.id === topicId);
+      if (!targetSub || !targetTop) return prev;
       return {
         ...prev,
-        todayQuestionsDone: prev.todayQuestionsDone + total,
+        todayQuestionsDone: prev.todayQuestionsDone + (isToday ? total : 0),
         subjects: prev.subjects.map((sub) =>
           sub.id !== subjectId
             ? sub
@@ -1633,6 +1637,8 @@ export function App() {
           details: `${targetSub?.name ?? 'Disciplina'} · ${targetTop?.title ?? 'Tópico'}`,
           subjectId: targetSub?.id,
           subjectName: targetSub?.name,
+          topicId,
+          dateISO: date,
           metricLabel: `${correct}/${total} acertos (${pct}%)`,
         }),
       };
@@ -2922,8 +2928,8 @@ export function App() {
 
   const totalPhaseSeconds =
     pomPhase === 'focus'
-      ? (pomMode === '50/10' ? 50 : 25) * 60
-      : (pomMode === '50/10' ? 10 : 5) * 60;
+      ? pomodoroMinutes(pomMode, 'focus') * 60
+      : pomodoroMinutes(pomMode, 'break') * 60;
 
   return (
     <div className="min-h-screen relative isolate flex flex-col">
@@ -3138,6 +3144,7 @@ export function App() {
 
         {activeTab === 'analytics' && (
           <AnalyticsView
+            onLogQuestions={handleLogQuestions}
             workspace={workspace}
             pomodoroSessions={pomodoroSessions}
             onAddSimulado={handleAddSimulado}
@@ -3204,7 +3211,7 @@ export function App() {
         onReset={() => {
           setPomRunning(false);
           setPomPhase('focus');
-          setPomSecondsLeft((pomMode === '50/10' ? 50 : 25) * 60);
+          setPomSecondsLeft(pomodoroMinutes(pomMode, 'focus') * 60);
         }}
         onCompleteSessionNow={handleCompletePomodoroNow}
         sessionNotes={pomNotes}
