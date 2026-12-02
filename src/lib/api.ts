@@ -1,7 +1,8 @@
 import { CLIENT_SESSION_ID } from './supabase';
 
 export function getApiBaseUrl(): string {
-  return '';
+  const base = (import.meta.env?.VITE_API_BASE_URL || '').trim();
+  return base.replace(/\/+$/, '');
 }
 
 export function apiUrl(path: string): string {

@@ -12,6 +12,10 @@ create table if not exists public.laurea_workspace (
 -- Como o uso é pessoal e direto sem tela de login, desabilite RLS na tabela privada
 alter table public.laurea_workspace disable row level security;
 
+-- Projetos novos do Supabase não liberam tabelas para a API automaticamente:
+-- sem isto o app recebe "permission denied" e não sincroniza nada.
+grant select, insert, update on table public.laurea_workspace to anon;
+
 -- Habilitar sincronização em tempo real (Desktop <-> Mobile <-> PWA)
 do $$
 begin

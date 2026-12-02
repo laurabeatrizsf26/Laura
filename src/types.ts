@@ -374,7 +374,7 @@ export interface SessionResumeState {
   selectedSubjectId: string;
   flashcards?: {
     selectedDeckId: string | 'all';
-    creatorMode: 'manual' | 'ai';
+    creatorMode: 'manual' | 'ai' | 'anki';
     formSubjectId?: string;
     activeBatteryIds: string[] | null;
     activeBatteryLabel: string | null;

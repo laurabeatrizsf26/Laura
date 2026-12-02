@@ -16,6 +16,7 @@ import {
   AlertCircle,
   CheckSquare,
   Square,
+  Upload,
 } from 'lucide-react';
 import {
   Flashcard,
@@ -89,6 +90,138 @@ function renderClozeRevealed(text: string): React.ReactNode {
   });
 }
 
+interface ParsedAnkiCard {
+  type: FlashcardType;
+  front: string;
+  back: string;
+  legalCitation?: string;
+}
+
+const ANKI_SEPARATORS: Record<string, string> = {
+  tab: '\t',
+  comma: ',',
+  semicolon: ';',
+  pipe: '|',
+  space: ' ',
+  colon: ':',
+};
+
+/** Splits delimited text into rows/fields, honoring "quoted" fields (with "" escapes and line breaks). */
+function splitDelimited(text: string, sep: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"' && field === '') {
+      inQuotes = true;
+    } else if (ch === sep) {
+      row.push(field);
+      field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  if (field || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+/** Converts an Anki HTML field into plain text with line breaks. */
+function cleanAnkiField(value: string): string {
+  return value
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(div|p|li)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Parses Anki "Notes in Plain Text" exports (.txt) and CSV files.
+ * Understands Anki 2.1.55+ header lines (#separator, #html, #guid/#notetype/#deck/#tags column)
+ * and converts {{c1::cloze}} notes into the app's {{cloze}} format.
+ */
+function parseAnkiText(text: string): ParsedAnkiCard[] {
+  const normalized = text.replace(/^﻿/, '');
+  const lines = normalized.split(/\r?\n/);
+
+  let separator: string | null = null;
+  const metaColumns = new Set<number>();
+  let bodyStart = 0;
+  for (; bodyStart < lines.length; bodyStart++) {
+    const line = lines[bodyStart].trim();
+    if (!line) continue;
+    if (!line.startsWith('#')) break;
+    const match = line.match(/^#([a-z ]+):(.*)$/i);
+    if (!match) continue;
+    const key = match[1].trim().toLowerCase();
+    const value = match[2].trim();
+    if (key === 'separator') {
+      separator = ANKI_SEPARATORS[value.toLowerCase()] ?? (value.length === 1 ? value : null);
+    } else if (/^(guid|notetype|deck|tags) column$/.test(key)) {
+      const col = Number(value);
+      if (Number.isInteger(col) && col > 0) metaColumns.add(col - 1);
+    }
+  }
+
+  const body = lines.slice(bodyStart).join('\n');
+  if (!separator) {
+    const firstLine = body.split('\n').find((l) => l.trim() && !l.trim().startsWith('#')) ?? '';
+    separator = firstLine.includes('\t') ? '\t' : firstLine.includes(';') ? ';' : ',';
+  }
+
+  const results: ParsedAnkiCard[] = [];
+  for (const rawRow of splitDelimited(body, separator)) {
+    const fields = rawRow.filter((_, idx) => !metaColumns.has(idx));
+    if (!fields.length || !fields.some((f) => f.trim())) continue;
+    if ((fields[0] || '').trim().startsWith('#')) continue;
+
+    let front = cleanAnkiField(fields[0] || '');
+    let back = cleanAnkiField(fields[1] || '');
+    const citation = cleanAnkiField(fields[2] || '');
+    let type: FlashcardType = 'basic';
+
+    if (/\{\{c\d+::/.test(front)) {
+      type = 'cloze';
+      front = front.replace(/\{\{c\d+::([\s\S]*?)(?:::[\s\S]*?)?\}\}/g, '{{$1}}');
+      if (!back) back = 'Texto completo revelado acima.';
+    }
+
+    if (front && back) {
+      results.push({ type, front, back, legalCitation: citation || undefined });
+    }
+  }
+  return results;
+}
+
 function csvEscape(value: string): string {
   const safe = value.replace(/\r?\n/g, '<br>');
   return `"${safe.replace(/"/g, '""')}"`;
@@ -113,15 +246,80 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
       subjects.some((s) => s.id === savedSession.selectedDeckId))
       ? savedSession.selectedDeckId
       : 'all';
-  const creatorMode: 'manual' | 'ai' = savedSession?.creatorMode ?? 'ai';
+  const creatorMode: 'manual' | 'ai' | 'anki' = savedSession?.creatorMode ?? 'ai';
   const formSubjectId: string =
     savedSession?.formSubjectId && subjects.some((s) => s.id === savedSession.formSubjectId)
       ? savedSession.formSubjectId
       : subjects[0]?.id ?? 'sub_const';
 
   const setSelectedDeckId = (val: string | 'all') => onUpdateSession?.({ selectedDeckId: val });
-  const setCreatorMode = (val: 'manual' | 'ai') => onUpdateSession?.({ creatorMode: val });
+  const setCreatorMode = (val: 'manual' | 'ai' | 'anki') => onUpdateSession?.({ creatorMode: val });
   const setFormSubjectId = (val: string) => onUpdateSession?.({ formSubjectId: val });
+
+  // Anki import state
+  const [ankiText, setAnkiText] = useState('');
+  const [ankiImportMsg, setAnkiImportMsg] = useState<
+    { count: number; error?: string; notice?: string } | null
+  >(null);
+  const studioRef = useRef<HTMLDivElement>(null);
+  const headerAnkiInputRef = useRef<HTMLInputElement>(null);
+
+  const loadAnkiFile = (file: File, fromHeader = false) => {
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      const content = evt.target?.result;
+      if (typeof content !== 'string') return;
+      setAnkiText(content);
+      setCreatorMode('anki');
+      const found = parseAnkiText(content).length;
+      setAnkiImportMsg(
+        found > 0
+          ? {
+              count: found,
+              notice: `"${file.name}" carregado: ${found} cartão(ões) encontrados. Confira a matéria de destino e clique em Processar e Importar.`,
+            }
+          : {
+              count: 0,
+              error: `Nenhum cartão válido encontrado em "${file.name}". No Anki, exporte como "Notas em Texto Simples (.txt)".`,
+            }
+      );
+      if (fromHeader) {
+        window.setTimeout(
+          () => studioRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+          50
+        );
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleImportAnki = () => {
+    if (!ankiText.trim()) {
+      setAnkiImportMsg({ count: 0, error: 'Cole ou carregue o conteúdo do Anki primeiro.' });
+      return;
+    }
+    const parsed = parseAnkiText(ankiText);
+    if (parsed.length === 0) {
+      setAnkiImportMsg({
+        count: 0,
+        error: 'Nenhum cartão válido encontrado. Verifique o formato (Frente [Tab] Verso).',
+      });
+      return;
+    }
+    onAddFlashcardsBatch(
+      parsed.map((item) => ({
+        subjectId: formSubjectId,
+        type: item.type,
+        front: item.front,
+        back: item.back,
+        legalCitation: item.legalCitation || 'Importação Direta Anki',
+      })),
+      'Importação Anki'
+    );
+    setAnkiImportMsg({ count: parsed.length });
+    setAnkiText('');
+    window.setTimeout(() => setAnkiImportMsg(null), 5000);
+  };
 
   // Creator form state (manual)
   const [formType, setFormType] = useState<FlashcardType>('basic');
@@ -415,6 +613,30 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
             Gerenciar Cartões ({filteredCards.length})
           </button>
 
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() => headerAnkiInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#BAE6FD] bg-[#E0F2FE] px-4 py-2.5 text-xs font-semibold text-[#0369A1] hover:bg-[#BAE6FD]/60 transition-colors cursor-pointer"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Importar do Anki (.csv / .txt)
+              </button>
+              <input
+                ref={headerAnkiInputRef}
+                type="file"
+                accept=".csv,.txt,text/csv,text/plain"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) loadAnkiFile(file, true);
+                  e.target.value = '';
+                }}
+              />
+            </>
+          )}
+
           <button
             type="button"
             onClick={handleExportAnkiCSV}
@@ -499,8 +721,8 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
 
       {/* 3. Área Dividida em Duas Colunas */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Criador de Cartões (IA + Manual) */}
-        <div className="lg:col-span-5 laurea-card p-6">
+        {/* Left: Criador de Cartões (IA + Anki + Manual) */}
+        <div ref={studioRef} className="lg:col-span-5 laurea-card p-6 scroll-mt-24">
           {isAdmin ? (
             <>
               <div className="pb-4 border-b border-[#F3EAEF] space-y-3">
@@ -509,11 +731,11 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                     Estúdio de Criação
                   </h2>
                   <p className="text-xs text-[#7D707B] mt-0.5">
-                    Gere automaticamente por IA a partir do seu material ou crie manualmente.
+                    Gere por IA a partir do seu material, importe do Anki ou crie manualmente.
                   </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#FFFDFB] border border-[#F3EAEF]">
+                <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-[#FFFDFB] border border-[#F3EAEF]">
                   <button
                     type="button"
                     onClick={() => setCreatorMode('ai')}
@@ -525,6 +747,18 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                   >
                     <Wand2 className="h-3.5 w-3.5" />
                     Gerar com IA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCreatorMode('anki')}
+                    className={`inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      creatorMode === 'anki'
+                        ? 'bg-[#E0F2FE] text-[#0369A1]'
+                        : 'text-[#7D707B] hover:text-[#3B323A]'
+                    }`}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Importar Anki
                   </button>
                   <button
                     type="button"
@@ -822,6 +1056,99 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                       </button>
                     </div>
                   )}
+                </div>
+              ) : creatorMode === 'anki' ? (
+                <div className="mt-5 space-y-4">
+                  <div>
+                    <span className="block text-xs font-semibold text-[#7D707B] mb-2">
+                      Matéria de Destino
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {subjects.map((sub) => {
+                        const palette = getThemePalette(sub.color);
+                        const active = formSubjectId === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => setFormSubjectId(sub.id)}
+                            className={`rounded-full px-3 py-1.5 text-xs font-semibold border transition-all cursor-pointer ${
+                              active ? 'ring-2 ring-offset-1' : 'opacity-80 hover:opacity-100'
+                            }`}
+                            style={{
+                              backgroundColor: palette.surface,
+                              color: palette.textOnSurface,
+                              borderColor: active ? palette.accent : palette.softBorder,
+                            }}
+                          >
+                            {sub.name.replace('Direito ', 'Dir. ')}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5 gap-2">
+                      <label htmlFor="anki-textarea" className="text-xs font-semibold text-[#7D707B]">
+                        Cole seu conteúdo exportado do Anki (CSV / TXT)
+                      </label>
+                      <label className="text-[11px] font-semibold text-[#0369A1] hover:underline cursor-pointer shrink-0">
+                        Carregar arquivo
+                        <input
+                          type="file"
+                          accept=".csv,.txt,text/csv,text/plain"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            if (file) loadAnkiFile(file);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <textarea
+                      id="anki-textarea"
+                      rows={8}
+                      value={ankiText}
+                      onChange={(e) => setAnkiText(e.target.value)}
+                      placeholder="Frente [Tab] Verso [Tab] Fundamentação (opcional)&#10;Ex: O que é ato administrativo? [Tab] Declaração unilateral..."
+                      className="w-full rounded-2xl border border-[#F3EAEF] bg-[#FFFDFB] p-3.5 font-mono text-xs text-[#3B323A] placeholder:text-[#7D707B]/55 focus:outline-none focus:ring-2 focus:ring-[#0369A1]/40"
+                    />
+                    <p className="text-[11px] text-[#7D707B] mt-1.5">
+                      No Anki: Arquivo → Exportar → "Notas em Texto Simples (.txt)". Cada nota vira um cartão; cartões de omissão ({'{{c1::...}}'}) são reconhecidos.
+                    </p>
+                  </div>
+
+                  {ankiImportMsg && (
+                    <div
+                      className={`rounded-xl p-3 text-xs flex items-start gap-2 ${
+                        ankiImportMsg.error
+                          ? 'bg-[#FCE7F3] border border-[#FBCFE8] text-[#9D174D]'
+                          : 'bg-[#F0FDF4] border border-[#BBF7D0] text-[#15803D]'
+                      }`}
+                    >
+                      {ankiImportMsg.error ? (
+                        <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                      ) : (
+                        <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                      )}
+                      <span>
+                        {ankiImportMsg.error ??
+                          ankiImportMsg.notice ??
+                          `${ankiImportMsg.count} cartão(ões) do Anki importados com sucesso!`}
+                      </span>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleImportAnki}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0369A1] px-4 py-3 text-xs font-semibold text-white hover:bg-[#0284C7] transition-colors cursor-pointer shadow-sm"
+                  >
+                    <Upload className="h-4 w-4" />
+                    Processar e Importar {parseAnkiText(ankiText).length} Cartões do Anki
+                  </button>
                 </div>
               ) : (
                 <form onSubmit={handleSaveNewCard} className="mt-5 space-y-4">

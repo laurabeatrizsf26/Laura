@@ -638,6 +638,24 @@ export function App() {
     []
   );
 
+  // Same-browser fallback: pick up writes made by another window (tab or installed PWA)
+  // even if this one was suspended when the BroadcastChannel message was sent.
+  useEffect(() => {
+    const handleStorage = (evt: StorageEvent) => {
+      if (evt.key !== LS_WORKSPACE_KEY || !evt.newValue) return;
+      try {
+        const ws = JSON.parse(evt.newValue) as WorkspaceState;
+        if (ws && Array.isArray(ws.subjects)) {
+          applyRemoteSnapshot(ws, pomodoroSessionsRef.current);
+        }
+      } catch {
+        // ignore malformed value
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [applyRemoteSnapshot]);
+
   // Instant same-device sync between Browser tabs and Installed PWA window (always active)
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
@@ -1031,20 +1049,49 @@ export function App() {
 
     initCloudSync();
 
-    const unsubscribe = subscribeToCloudWorkspace((payload) => {
-      if (!active || !payload.workspace) return;
-      applyRemoteSnapshot(payload.workspace, payload.pomodoroSessions);
-    });
+    let realtimeStatus: string = 'CLOSED';
+    const subscribe = () =>
+      subscribeToCloudWorkspace(
+        (payload) => {
+          if (!active || !payload.workspace) return;
+          applyRemoteSnapshot(payload.workspace, payload.pomodoroSessions);
+        },
+        (status) => {
+          realtimeStatus = status;
+        }
+      );
+    let unsubscribe = subscribe();
 
     const handleOnline = () => {
       if (active) initCloudSync();
     };
     window.addEventListener('online', handleOnline);
 
+    // Mobile/PWA: the realtime socket is suspended while the app is in background,
+    // so changes made elsewhere (e.g. web version) are missed. Re-fetch on resume.
+    let lastResumeSyncAt = 0;
+    const handleResume = () => {
+      if (!active || document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastResumeSyncAt < 2000) return;
+      lastResumeSyncAt = now;
+      if (realtimeStatus !== 'SUBSCRIBED') {
+        unsubscribe();
+        unsubscribe = subscribe();
+      }
+      initCloudSync();
+    };
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('pageshow', handleResume);
+
     return () => {
       active = false;
       unsubscribe();
       window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('pageshow', handleResume);
     };
   }, [applyRemoteSnapshot]);
 

@@ -1,11 +1,18 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { PomodoroSession, WorkspaceState } from '../types';
 
-// Optional fallback to localStorage if configured at runtime
-const storedUrl =
-  typeof window !== 'undefined' ? (localStorage.getItem('laurea_supabase_url') || '').trim() : '';
-const storedKey =
-  typeof window !== 'undefined' ? (localStorage.getItem('laurea_supabase_anon_key') || '').trim() : '';
+// Build-time config (VITE_* env vars, e.g. set in Netlify), overridable at runtime via localStorage
+const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? {};
+const readStored = (key: string) => {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (localStorage.getItem(key) || '').trim();
+  } catch {
+    return '';
+  }
+};
+const storedUrl = readStored('laurea_supabase_url') || (env.VITE_SUPABASE_URL || '').trim();
+const storedKey = readStored('laurea_supabase_anon_key') || (env.VITE_SUPABASE_ANON_KEY || '').trim();
 
 const isValidUrl = (url: string) => {
   if (!url) return false;
@@ -50,8 +57,8 @@ export interface CloudSyncState {
   updatedBy: string;
 }
 
-const TABLE_NAME = 'laurea_workspace';
-const RECORD_ID = 'default';
+const TABLE_NAME = (env.VITE_SUPABASE_TABLE || '').trim() || 'laurea_workspace';
+const RECORD_ID = (env.VITE_SUPABASE_RECORD_ID || '').trim() || 'default';
 
 /**
  * Loads workspace and pomodoro sessions from private Supabase cloud.
