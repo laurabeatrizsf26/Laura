@@ -128,6 +128,7 @@ interface LivePomodoroStorage {
   topicId: string;
   notes: string;
   updatedAtMs: number;
+  calendarEventId?: string;
 }
 
 function loadLivePomodoroStorage(ws: WorkspaceState): LivePomodoroStorage {
@@ -173,6 +174,7 @@ function loadLivePomodoroStorage(ws: WorkspaceState): LivePomodoroStorage {
         subjectId,
         topicId,
         notes: typeof parsed.notes === 'string' ? parsed.notes : '',
+        calendarEventId: typeof parsed.calendarEventId === 'string' ? parsed.calendarEventId : undefined,
         updatedAtMs: typeof parsed.updatedAtMs === 'number' ? parsed.updatedAtMs : Date.now(),
       };
     }
@@ -385,6 +387,8 @@ export function App() {
   const [pomSecondsLeft, setPomSecondsLeft] = useState(initialLivePom.secondsLeft);
   const [pomRunning, setPomRunning] = useState(initialLivePom.isRunning);
   const [pomSubjectId, setPomSubjectId] = useState(initialLivePom.subjectId);
+  const [pomEventId, setPomEventId] = useState(initialLivePom.calendarEventId);
+  const pomLoggedRef = useRef(false);
   const [pomTopicId, setPomTopicId] = useState(initialLivePom.topicId);
   const [pomNotes, setPomNotes] = useState(initialLivePom.notes);
 
@@ -402,6 +406,7 @@ export function App() {
         topicId: pomTopicId,
         notes: pomNotes,
         updatedAtMs: Date.now(),
+        calendarEventId: pomEventId,
       };
       localStorage.setItem(LS_POMODORO_LIVE_KEY, JSON.stringify(livePayload));
     } catch {
@@ -416,6 +421,7 @@ export function App() {
     pomMinimized,
     pomSubjectId,
     pomTopicId,
+    pomEventId,
     pomNotes,
   ]);
 
@@ -1242,6 +1248,12 @@ export function App() {
         workspace.subjects.find((s) => s.id === pomSubjectId) ?? workspace.subjects[0];
       if (!subject) return;
       const topic = subject.topics.find((t) => t.id === pomTopicId) ?? subject.topics[0];
+      if (pomLoggedRef.current) return;
+      pomLoggedRef.current = true;
+      const event = workspace.calendarEvents.find(
+        (item) => item.id === pomEventId && item.subjectId === subject.id &&
+          (!item.topicId || item.topicId === topic?.id)
+      );
       const breakMins = pomodoroMinutes(pomMode, 'break');
 
       const sessionPayload: PomodoroSession = {
@@ -1259,12 +1271,19 @@ export function App() {
 
       setPomodoroSessions((prev) => [sessionPayload, ...prev]);
 
-      const studyRecord = toPomodoroStudyRecord(sessionPayload, durationSeconds);
+      const studyRecord = {
+        ...toPomodoroStudyRecord(sessionPayload, durationSeconds),
+        calendarEventId: event?.id,
+      };
+      setPomEventId(undefined);
       // Update topic accumulated minutes & auto-set Em Andamento
       const today = getTodayISO();
       setWorkspace((prev) => ({
         ...prev,
         studySessions: [studyRecord, ...(prev.studySessions ?? [])],
+        calendarEvents: event
+          ? prev.calendarEvents.map((item) => item.id === event.id ? { ...item, completed: true } : item)
+          : prev.calendarEvents,
         subjects: prev.subjects.map((sub) => {
           if (sub.id !== subject.id) return sub;
           return {
@@ -1320,7 +1339,9 @@ export function App() {
     },
     [
       workspace.subjects,
+      workspace.calendarEvents,
       workspace.notificationSettings.soundEnabled,
+      pomEventId,
       pomSubjectId,
       pomTopicId,
       pomMode,
@@ -1353,19 +1374,22 @@ export function App() {
       'Hora de iniciar o próximo bloco de estudo!'
     );
     showToast('Pausa encerrada. Pronto para um novo bloco de foco!');
+    pomLoggedRef.current = false;
     setPomRunning(false);
     setPomPhase('focus');
     setPomSecondsLeft(pomodoroMinutes(pomMode, 'focus') * 60);
   }, [pomRunning, pomSecondsLeft, pomPhase, pomMode, logCompletedPomodoro, workspace.notificationSettings.soundEnabled, showToast]);
 
   const handleStartStudy = useCallback(
-    (subjectId: string, topicId?: string, mode: PomodoroMode = pomMode) => {
+    (subjectId: string, topicId?: string, mode: PomodoroMode = pomMode, eventId?: string) => {
       const sub = workspace.subjects.find((s) => s.id === subjectId) ?? workspace.subjects[0];
       if (!sub) return;
       const targetTopic = sub.topics.find((t) => t.id === topicId) ?? sub.topics[0];
 
+      pomLoggedRef.current = false;
+      setPomEventId(eventId);
       setPomSubjectId(sub.id);
-      if (targetTopic) setPomTopicId(targetTopic.id);
+      setPomTopicId(targetTopic?.id ?? '');
       setPomMode(mode);
       setPomPhase('focus');
       setPomSecondsLeft(pomodoroMinutes(mode, 'focus') * 60);
@@ -1377,6 +1401,7 @@ export function App() {
   );
 
   const handleChangePomMode = (nextMode: PomodoroMode) => {
+    pomLoggedRef.current = false;
     setPomMode(nextMode);
     setPomRunning(false);
     setPomPhase('focus');
@@ -3196,11 +3221,15 @@ export function App() {
         selectedSubjectId={pomSubjectId}
         selectedTopicId={pomTopicId}
         onSelectSubject={(subId) => {
+          setPomEventId(undefined);
           setPomSubjectId(subId);
           const sub = workspace.subjects.find((s) => s.id === subId);
           if (sub?.topics[0]) setPomTopicId(sub.topics[0].id);
         }}
-        onSelectTopic={setPomTopicId}
+        onSelectTopic={(topicId) => {
+          setPomEventId(undefined);
+          setPomTopicId(topicId);
+        }}
         mode={pomMode}
         onChangeMode={handleChangePomMode}
         phase={pomPhase}
@@ -3209,6 +3238,7 @@ export function App() {
         isRunning={pomRunning}
         onToggleRun={() => setPomRunning((prev) => !prev)}
         onReset={() => {
+          pomLoggedRef.current = false;
           setPomRunning(false);
           setPomPhase('focus');
           setPomSecondsLeft(pomodoroMinutes(pomMode, 'focus') * 60);

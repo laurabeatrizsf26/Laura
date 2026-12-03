@@ -155,6 +155,7 @@ export type FlashcardRating = 'errei' | 'dificil' | 'bom' | 'facil';
 export interface Flashcard {
   id: string;
   subjectId: string;
+  topicId?: string;
   type: FlashcardType;
   front: string;
   back: string;
@@ -173,6 +174,7 @@ export interface StudySessionRecord {
   importBatchId?: string;
   importedAt?: string;
   pomodoroSessionId?: string;
+  calendarEventId?: string;
   date: string; // YYYY-MM-DD (America/Campo_Grande)
   recordedTime: string; // HH:MM
   durationSeconds: number;
@@ -363,6 +365,8 @@ export interface QuestionImportBatchReport {
 
 export interface FlashcardDraftItem {
   draftId: string;
+  subjectId?: string;
+  topicId?: string;
   selected: boolean;
   type: FlashcardType;
   front: string;
@@ -378,6 +382,8 @@ export interface SessionResumeState {
     selectedDeckId: string | 'all';
     creatorMode: 'manual' | 'ai' | 'anki';
     formSubjectId?: string;
+    formTopicId?: string;
+    batteryReviewedIds?: string[];
     activeBatteryIds: string[] | null;
     activeBatteryLabel: string | null;
     aiContent?: string;

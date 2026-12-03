@@ -1,4 +1,4 @@
-import { PomodoroSession, StudySessionRecord, Subject, WorkspaceState } from '../types';
+import { CalendarEvent, PomodoroSession, StudySessionRecord, Subject, WorkspaceState } from '../types';
 import { formatISODate } from '../data/seedData';
 
 export function toPomodoroStudyRecord(
@@ -88,18 +88,40 @@ export function getSubjectRealizedSeconds(
   return topicMinutesSec + sessionsSec;
 }
 
+export function getCalendarStudySeconds(
+  event: CalendarEvent,
+  sessions: StudySessionRecord[],
+  calendarEvents: CalendarEvent[],
+): number {
+  if (!event.completed || event.type === 'prova') return 0;
+  if (sessions.some((session) => session.calendarEventId === event.id)) return 0;
+
+  // Older Pomodoros can only be matched when there's a single candidate task.
+  if (event.topicId && sessions.some((session) =>
+    !session.calendarEventId && session.pomodoroSessionId &&
+    session.topicId === event.topicId && session.subjectId === event.subjectId &&
+    session.date === event.date
+  ) && !calendarEvents.some((other) =>
+    other.id !== event.id && other.type !== 'prova' && other.topicId === event.topicId &&
+    other.subjectId === event.subjectId && other.date === event.date
+  )) return 0;
+
+  return Math.max(0, event.durationMinutes) * 60;
+}
+
 export function getRecordedStudyTime(workspace: WorkspaceState, studySessions: StudySessionRecord[]) {
   const records = [...studySessions];
   const pomodoroMinutes = getPomodoroMinutesByTopic(studySessions);
   const subjectNames = new Map(workspace.subjects.map((subject) => [subject.id, subject.name]));
 
   for (const event of workspace.calendarEvents) {
-    if (!event.completed || event.type === 'prova') continue;
+    const durationSeconds = getCalendarStudySeconds(event, studySessions, workspace.calendarEvents);
+    if (!durationSeconds) continue;
     records.push({
       id: `calendar-${event.id}`,
       date: event.date,
       recordedTime: '',
-      durationSeconds: event.durationMinutes * 60,
+      durationSeconds,
       modality: event.type === 'questoes' || event.type === 'revisao' ? event.type : 'estudo',
       subjectId: event.subjectId,
       topicId: event.topicId,

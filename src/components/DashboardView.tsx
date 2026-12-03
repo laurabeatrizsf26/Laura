@@ -42,7 +42,7 @@ import { StudioSection } from './DesignStudioModal';
 interface DashboardViewProps {
   workspace: WorkspaceState;
   scheduleHealth: ScheduleHealthReport;
-  onStartStudy: (subjectId: string, topicId?: string, mode?: PomodoroMode) => void;
+  onStartStudy: (subjectId: string, topicId?: string, mode?: PomodoroMode, eventId?: string) => void;
   onToggleCalendarEvent: (eventId: string) => void;
   onUpdateCalendarEvent: (eventId: string, patch: Partial<CalendarEvent>) => void;
   onDeleteCalendarEvent: (eventId: string) => void;
@@ -97,6 +97,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [editExamTitle, setEditExamTitle] = useState('');
   const [editStartDate, setEditStartDate] = useState('');
   const [editExamDate, setEditExamDate] = useState('');
+  const [showDailyAverage, setShowDailyAverage] = useState(() => {
+    try { return localStorage.getItem('laurea_hide_daily_average') !== 'true'; }
+    catch { return true; }
+  });
+  const toggleDailyAverage = () => {
+    const next = !showDailyAverage;
+    setShowDailyAverage(next);
+    try { localStorage.setItem('laurea_hide_daily_average', String(!next)); }
+    catch { /* The toggle still works for this visit. */ }
+  };
   const [editDailyGoal, setEditDailyGoal] = useState(40);
 
   const [editHoursVal, setEditHoursVal] = useState(0);
@@ -381,7 +391,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </p>
           </div>
 
-          <div className="rounded-2xl bg-[#FEF9C3]/65 px-4 py-3.5 relative group">
+          {showDailyAverage && (
+          <div id="dashboard-daily-average" className="rounded-2xl bg-[#FEF9C3]/65 px-4 py-3.5 relative group">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-medium text-[#7D707B]">Média Diária</p>
               <span className="text-[10px] font-semibold text-[#713F12]/80 bg-white/60 px-1.5 py-0.5 rounded">
@@ -395,7 +406,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Média em {uniqueStudyDaysCount} dias com estudo
             </p>
           </div>
+          )}
         </div>
+        <button
+          type="button"
+          onClick={toggleDailyAverage}
+          aria-expanded={showDailyAverage}
+          className="mt-3 rounded-md px-2 py-1 text-xs font-semibold text-[#7D707B] hover:bg-[#F9F4F7]"
+        >
+          {showDailyAverage ? 'Ocultar média diária' : 'Mostrar média diária'}
+        </button>
       </section>
 
       {/* Schedule Health Monitor */}
@@ -553,7 +573,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <>
                           <button
                             type="button"
-                            onClick={() => onStartStudy(sub.id, ev.topicId, '25/5')}
+                            onClick={() => onStartStudy(sub.id, ev.topicId, '25/5', ev.id)}
                             className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer"
                             style={{ backgroundColor: palette.surface, color: palette.textOnSurface }}
                           >
@@ -561,7 +581,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onStartStudy(sub.id, ev.topicId, '50/10')}
+                            onClick={() => onStartStudy(sub.id, ev.topicId, '50/10', ev.id)}
                             className="inline-flex items-center gap-1 rounded-full border border-[#F3EAEF] bg-white px-3 py-1.5 text-xs font-semibold text-[#3B323A] hover:bg-[#F9F4F7] transition-colors cursor-pointer"
                           >
                             50/10
