@@ -586,12 +586,14 @@ async function startServer() {
     const body = req.body as {
       content?: string;
       subjectName?: string;
+      topicTitle?: string;
       cardFormat?: 'mixed' | 'basic' | 'cloze';
       count?: number;
     };
 
     const rawContent = typeof body?.content === 'string' ? body.content.trim() : '';
-    if (rawContent.length < 20) {
+    const topicTitle = typeof body?.topicTitle === 'string' ? body.topicTitle.trim().slice(0, 500) : '';
+    if (!topicTitle && rawContent.length < 20) {
       res.status(400).json({
         ok: false,
         error: 'Cole um trecho de material de estudo com pelo menos 20 caracteres.',
@@ -625,16 +627,16 @@ async function startServer() {
     });
 
     const systemInstruction = `Você é um especialista em engenharia de memorização ativa (estilo Anki) para concursos públicos e exames jurídicos no Brasil.
-Sua tarefa é transformar o material de estudo colado pelo usuário em exatamente ${count} flashcards de alta densidade e alto rendimento em provas.
+Sua tarefa é elaborar exatamente ${count} flashcards de alta densidade e alto rendimento em provas.
 Regras obrigatórias:
 1. Idioma: Português do Brasil.
 2. ${formatInstruction}
 3. Em cartões "cloze", o campo "front" DEVE conter ao menos uma marcação {{...}} envolvendo o termo-chave, prazo, quórum, exceção ou palavra decisiva; e o campo "back" deve trazer uma breve observação de prova ou explicação complementar.
 4. Em cartões "basic", o campo "front" deve ser uma pergunta clara e focada em um único conceito testável; o campo "back" deve ser objetivo, preciso e completo.
 5. No campo "legalCitation", informe o artigo de lei, súmula ou julgado mencionado no texto (ou relacionado diretamente ao ponto citado), ou "" se não houver referência normativa.
-6. Baseie-se fielmente no conteúdo fornecido pelo usuário, priorizando exceções, requisitos cumulativos, prazos, distinções e pegadinhas de banca.`;
+6. Se houver subtópico, limite os cartões ao recorte informado. Use fielmente o material quando disponível. Sem material, priorize conceitos consolidados do subtópico e omita referências, prazos ou exceções sobre os quais não tiver segurança.`;
 
-    const promptText = `Disciplina de referência: ${subjectName}\n\nMaterial de estudo:\n"""\n${truncatedContent}\n"""`;
+    const promptText = `Disciplina de referência: ${subjectName}\nSubtópico: ${topicTitle || 'Livre'}\n\nMaterial de estudo:\n"""\n${truncatedContent}\n"""`;
 
     let lastError: unknown = null;
     for (let attempt = 0; attempt < 3; attempt++) {

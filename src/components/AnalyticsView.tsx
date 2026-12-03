@@ -4,6 +4,8 @@ import {
   AreaChart,
   Area,
   BarChart,
+  Pie,
+  PieChart,
   Bar,
   XAxis,
   YAxis,
@@ -34,7 +36,7 @@ import {
   getThemePalette,
   getTopicAttention,
 } from '../utils/theme';
-import { getPomodoroMinutesByTopic, getRecordedStudyTime, getSubjectRealizedSeconds, getUnifiedStudySessions } from '../utils/studyStats';
+import { getCalendarStudySeconds, getPomodoroMinutesByTopic, getRecordedStudyTime, getSubjectRealizedSeconds, getUnifiedStudySessions } from '../utils/studyStats';
 import { computeStudyHistoryValidation } from '../utils/historyMigration';
 import {
   computeWorkspaceQuestionStats,
@@ -109,7 +111,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       if (event.date !== activityDate || !event.completed) continue;
       rows.push({
         id: `calendar-${event.id}`, subject: getSubject(event.subjectId),
-        type: 'Calendário', detail: event.title, seconds: event.durationMinutes * 60, status: 'Concluída',
+        type: 'Calendário', detail: event.title, seconds: getCalendarStudySeconds(event, studySessions, workspace.calendarEvents) || undefined, status: 'Concluída',
       });
     }
     for (const simulado of workspace.simulados) {
@@ -383,26 +385,31 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       }
     }
 
-    if (showHoursResults && hoursPeriod && hoursPeriod.end <= addDaysISO(hoursPeriod.start, 91)) {
-      dates.length = 0;
-      for (let date = hoursPeriod.start; date <= hoursPeriod.end; date = addDaysISO(date, 1)) {
-        dates.push(date);
-      }
+    const subjectById = new Map(workspace.subjects.map((subject) => [subject.id, subject]));
+    const secondsBySubject = new Map<string, { name: string; seconds: number; color: string }>();
+    for (const record of periodRecords) {
+      const subject = subjectById.get(hoursSubjectFilter === 'all' ? record.subjectId ?? '' : hoursSubjectFilter);
+      const name = subject?.name ?? (record.originalSubjectName?.trim() || 'Sem disciplina');
+      const key = subject?.id ?? name;
+      secondsBySubject.set(key, {
+        name,
+        seconds: (secondsBySubject.get(key)?.seconds ?? 0) + record.durationSeconds,
+        color: subject ? getThemePalette(subject.color).accent : '#7D707B',
+      });
     }
-    let accumulated = 0;
-    const series = dates.map((date) => {
-      const seconds = secondsByDate.get(date) ?? 0;
-      accumulated += seconds;
-      const displayedSeconds = hoursPeriod ? seconds : accumulated;
-      return {
-        label: formatShortDatePTBR(date),
-        fullLabel: formatDatePTBR(date),
-        horas: displayedSeconds / 3600,
-        segundos: displayedSeconds,
-      };
-    });
-    return { totalSeconds, pomodoroSeconds, peakDate, peakSeconds, series };
-  }, [periodRecords, hoursPeriod, showHoursResults]);
+    const usedColors = new Set<string>();
+    const distribution = [...secondsBySubject.entries()]
+      .sort((a, b) => b[1].seconds - a[1].seconds)
+      .map(([id, slice], index) => {
+        const color = usedColors.has(slice.color)
+          ? 'hsl(' + ((index * 137.5) % 360) + ' 56% 47%)'
+          : slice.color;
+        usedColors.add(color);
+        return { id, ...slice, color };
+      });
+
+    return { totalSeconds, pomodoroSeconds, peakDate, peakSeconds, distribution };
+  }, [periodRecords, hoursSubjectFilter, workspace.subjects]);
 
   const handleSimuladoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -604,7 +611,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   { id: 'semana', label: 'Semana' },
                   { id: 'mes', label: 'Mês' },
                   { id: 'intervalo', label: 'Intervalo' },
-                  { id: 'total', label: 'Total' },
+                  { id: 'total', label: 'Tudo' },
                 ] as const
               ).map((opt) => {
                 const active = hoursFilter === opt.id;
@@ -678,14 +685,44 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
         )}
 
-        {/* Period KPI Strip */}
-        <div hidden={!showHoursResults} className={showHoursResults ? 'grid grid-cols-1 sm:grid-cols-3 gap-3' : 'hidden'}>
-          <div className="rounded-2xl border border-[#F3EAEF] bg-[#FFFDFB] px-4 py-3">
-            <p className="text-[11px] font-medium text-[#7D707B]">Horas líquidas no período</p>
-            <p className="mt-1 font-editorial text-2xl font-semibold text-[#9333EA] tabular-nums">
+        {showHoursResults && (studyTimeline.totalSeconds > 0 ? (
+          <div className="mx-auto max-w-xl space-y-4">
+            <div className="mx-auto h-56 max-w-xs" aria-hidden="true">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={studyTimeline.distribution} dataKey="seconds" nameKey="name" outerRadius="90%" stroke="none">
+                    {studyTimeline.distribution.map((slice) => <Cell key={slice.id} fill={slice.color} />)}
+                  </Pie>
+                  <Tooltip formatter={(value) => formatSecondsToHMS(Number(value))} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="text-center font-editorial text-3xl font-semibold text-[#3B323A] tabular-nums">
+              <span className="sr-only">Tempo total estudado </span>
               {formatSecondsToHMS(studyTimeline.totalSeconds)}
             </p>
+            <ul aria-label="Tempo por disciplina" className="divide-y divide-[#F3EAEF]">
+              {studyTimeline.distribution.map((slice) => (
+                <li key={slice.id} className="flex items-start justify-between gap-3 py-2 text-sm text-[#3B323A]">
+                  <span className="flex min-w-0 items-start gap-2">
+                    <span aria-hidden="true" className="mt-1 size-3 shrink-0 rounded-sm" style={{ backgroundColor: slice.color }} />
+                    <span className="break-words">{slice.name}</span>
+                  </span>
+                  <span className="shrink-0 text-right font-semibold tabular-nums">
+                    {formatSecondsToHMS(slice.seconds)} ({new Intl.NumberFormat('pt-BR', {
+                      style: 'percent', maximumFractionDigits: 1,
+                    }).format(slice.seconds / studyTimeline.totalSeconds)})
+                  </span>
+                </li>
+              ))}
+            </ul>
           </div>
+        ) : (
+          <p className="py-8 text-center text-sm text-[#7D707B]">Nenhuma hora de estudo registrada neste período.</p>
+        ))}
+
+        {/* Period KPI Strip */}
+        <div hidden={!showHoursResults} className={showHoursResults ? 'grid grid-cols-1 sm:grid-cols-2 gap-3' : 'hidden'}>
           <div className="rounded-2xl border border-[#F3EAEF] bg-[#FFFDFB] px-4 py-3">
             <p className="text-[11px] font-medium text-[#7D707B]">Pomodoro incluído no total</p>
             <p className="mt-1 font-editorial text-2xl font-semibold text-[#3B323A] tabular-nums">
@@ -700,93 +737,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
               {formatSecondsToHMS(studyTimeline.peakSeconds)}
             </p>
           </div>
-        </div>
-
-        {/* Chart Area */}
-        <div className={showHoursResults ? 'h-72 w-full' : 'hidden'}>
-          <ResponsiveContainer width="100%" height="100%">
-            {hoursFilter === 'total' ? (
-              <AreaChart
-                data={studyTimeline.series}
-                margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
-              >
-                <defs>
-                  <linearGradient id="laureaLavenderHoursGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#9333EA" stopOpacity={0.35} />
-                    <stop offset="95%" stopColor="#F3E8FF" stopOpacity={0.05} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#F3EAEF" />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#7D707B' }} />
-                <YAxis
-                  tick={{ fontSize: 11, fill: '#7D707B' }}
-                  tickFormatter={(v) => `${v}h`}
-                />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: '14px',
-                    border: '1px solid #F3EAEF',
-                    fontSize: '12px',
-                  }}
-                  labelFormatter={(_, payload) =>
-                    (payload?.[0]?.payload as { fullLabel?: string } | undefined)?.fullLabel ?? ''
-                  }
-                  formatter={(_value, _name, props) => {
-                    const secs = (props?.payload as { segundos?: number } | undefined)?.segundos ?? 0;
-                    return [formatSecondsToHMS(secs), 'Acumulado'];
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="horas"
-                  name="Horas Acumuladas"
-                  stroke="#9333EA"
-                  strokeWidth={2.5}
-                  fill="url(#laureaLavenderHoursGrad)"
-                />
-              </AreaChart>
-            ) : (
-              <BarChart
-                data={studyTimeline.series}
-                margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#F3EAEF" />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#7D707B' }} />
-                <YAxis
-                  tick={{ fontSize: 11, fill: '#7D707B' }}
-                  tickFormatter={(v) => `${v}h`}
-                />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: '14px',
-                    border: '1px solid #F3EAEF',
-                    fontSize: '12px',
-                  }}
-                  labelFormatter={(_, payload) =>
-                    (payload?.[0]?.payload as { fullLabel?: string } | undefined)?.fullLabel ?? ''
-                  }
-                  formatter={(_value, _name, props) => {
-                    const secs = (props?.payload as { segundos?: number } | undefined)?.segundos ?? 0;
-                    return [formatSecondsToHMS(secs), 'Tempo estudado'];
-                  }}
-                />
-                <Bar dataKey="horas" name="Horas" radius={[10, 10, 0, 0]} fill="#9333EA">
-                  {studyTimeline.series.map((entry, idx) => (
-                    <Cell
-                      key={`hour_bar_${idx}`}
-                      fill={
-                        idx === studyTimeline.series.length - 1
-                          ? '#EC4899'
-                          : entry.segundos > 0
-                            ? '#9333EA'
-                            : '#F3EAEF'
-                      }
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            )}
-          </ResponsiveContainer>
         </div>
 
         <details hidden={!showHoursResults} open={hoursFilter !== 'total'} className="border-t border-[#F3EAEF] pt-4">

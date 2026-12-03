@@ -258,7 +258,19 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
 
   const setSelectedDeckId = (val: string | 'all') => onUpdateSession?.({ selectedDeckId: val });
   const setCreatorMode = (val: 'manual' | 'ai' | 'anki') => onUpdateSession?.({ creatorMode: val });
-  const setFormSubjectId = (val: string) => onUpdateSession?.({ formSubjectId: val });
+  const setFormSubjectId = (val: string) =>
+    onUpdateSession?.({ formSubjectId: val, formTopicId: undefined });
+  const formTopics = subjects.find((subject) => subject.id === formSubjectId)?.topics ?? [];
+  const formTopic = formTopics.find((topic) => topic.id === savedSession?.formTopicId);
+  const [topicSearch, setTopicSearch] = useState('');
+  const [deckTopicSearch, setDeckTopicSearch] = useState('');
+  const [deckSubjects, setDeckSubjects] = useState<string[]>([]);
+  const [deckTopics, setDeckTopics] = useState<string[]>([]);
+  const [shuffleDeck, setShuffleDeck] = useState(false);
+  const [showDeckFilters, setShowDeckFilters] = useState(false);
+  const normalize = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+  const toggleSelection = (values: string[], id: string) =>
+    values.includes(id) ? values.filter((value) => value !== id) : [...values, id];
 
   // Anki import state
   const [ankiText, setAnkiText] = useState('');
@@ -354,6 +366,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
   // Active study battery state (loaded right after generating/selecting flashcards)
   const activeBatteryIds: string[] | null = savedSession?.activeBatteryIds ?? null;
   const activeBatteryLabel: string | null = savedSession?.activeBatteryLabel ?? null;
+  const batteryReviewedIds = savedSession?.batteryReviewedIds;
   const reviewStageRef = useRef<HTMLDivElement>(null);
 
   // Review stage state
@@ -372,12 +385,19 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
 
   const activeBatteryCards = useMemo(() => {
     if (!activeBatteryIds) return [];
-    const idSet = new Set(activeBatteryIds);
-    return flashcards.filter((c) => idSet.has(c.id));
+    const byId = new Map(flashcards.map((card) => [card.id, card]));
+    return activeBatteryIds.flatMap((id) => {
+      const card = byId.get(id);
+      return card ? [card] : [];
+    });
   }, [flashcards, activeBatteryIds]);
 
   const dueQueue = useMemo(() => {
     if (activeBatteryIds !== null) {
+      if (batteryReviewedIds) {
+        const reviewed = new Set(batteryReviewedIds);
+        return activeBatteryCards.filter((card) => !reviewed.has(card.id));
+      }
       return activeBatteryCards
         .filter(isDueToday)
         .sort((a, b) => a.nextReviewAt.localeCompare(b.nextReviewAt));
@@ -385,7 +405,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
     return filteredCards
       .filter(isDueToday)
       .sort((a, b) => a.nextReviewAt.localeCompare(b.nextReviewAt));
-  }, [activeBatteryIds, activeBatteryCards, filteredCards]);
+  }, [activeBatteryIds, activeBatteryCards, batteryReviewedIds, filteredCards]);
 
   const currentCard: Flashcard | undefined = dueQueue[0];
 
@@ -439,6 +459,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
 
     onAddFlashcard({
       subjectId: formSubjectId,
+      topicId: formTopic?.id,
       type: formType,
       front: formFront.trim(),
       back:
@@ -458,11 +479,14 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
     if (!currentCard) return;
     setIsFlipped(false);
     onRateFlashcard(currentCard.id, rating);
+    if (batteryReviewedIds) {
+      onUpdateSession?.({ batteryReviewedIds: [...batteryReviewedIds, currentCard.id] });
+    }
   };
 
   const handleGenerateAIFlashcards = async () => {
     const trimmed = aiContent.trim();
-    if (trimmed.length < 20) {
+    if (!formTopic && trimmed.length < 20) {
       setAiError('Cole um trecho do seu material de estudos com pelo menos 20 caracteres.');
       return;
     }
@@ -477,6 +501,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           content: trimmed,
+          topicTitle: formTopic?.title,
           subjectName: targetSub?.name ?? 'Estudos Jurídicos / Concursos',
           cardFormat: aiFormat,
           count: aiCount,
@@ -505,6 +530,8 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
       setAiDrafts(
         data.cards.map((c, idx) => ({
           draftId: `draft_${nowStamp}_${idx}`,
+          subjectId: targetSub?.id,
+          topicId: formTopic?.id,
           selected: true,
           type: c.type === 'cloze' ? 'cloze' : 'basic',
           front: c.front,
@@ -528,12 +555,14 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
     );
     if (selectedDrafts.length === 0) return;
 
-    const targetSub = subjects.find((s) => s.id === formSubjectId) ?? subjects[0];
+    const draftSubjectId = selectedDrafts[0].subjectId ?? formSubjectId;
+    const targetSub = subjects.find((s) => s.id === draftSubjectId) ?? subjects[0];
     const targetSubId = targetSub?.id ?? formSubjectId;
 
     const created = onAddFlashcardsBatch(
       selectedDrafts.map((d) => ({
-        subjectId: targetSubId,
+        subjectId: d.subjectId ?? targetSubId,
+        topicId: d.subjectId ? d.topicId : formTopic?.id,
         type: d.type,
         front: d.front.trim(),
         back:
@@ -546,9 +575,15 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
 
     if (created.length > 0) {
       onUpdateSession?.({
-        selectedDeckId: targetSubId,
+        selectedDeckId: created[0].subjectId,
+        batteryReviewedIds: undefined,
         activeBatteryIds: created.map((c) => c.id),
-        activeBatteryLabel: `Bateria IA · ${targetSub?.name ?? 'Estudo'}`,
+        activeBatteryLabel: [
+          'Bateria IA',
+          subjects.find((subject) => subject.id === created[0].subjectId)?.name,
+          subjects.find((subject) => subject.id === created[0].subjectId)?.topics
+            .find((topic) => topic.id === created[0].topicId)?.title,
+        ].filter(Boolean).join(' · '),
         aiDrafts: [],
         aiContent: '',
       });
@@ -608,12 +643,53 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
       <select
         className="mt-2 block w-full max-w-md rounded-xl border border-[#F3EAEF] bg-white px-3 py-2"
         value={formSubjectId}
-        onChange={(event) => setFormSubjectId(event.target.value)}
+        onChange={(event) => { setFormSubjectId(event.target.value); setTopicSearch(''); }}
       >
         {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
       </select>
     </label>
   );
+
+  const renderTopic = () => (
+    <div className="space-y-2">
+      <label className="block text-xs font-semibold text-[#7D707B]">
+        Buscar subtópico
+        <input type="search" value={topicSearch} onChange={(event) => setTopicSearch(event.target.value)}
+          className="mt-1 block w-full rounded-xl border border-[#F3EAEF] bg-white px-3 py-2" />
+      </label>
+      <label className="block text-xs font-semibold text-[#7D707B]">
+        Subtópico
+        <select value={formTopic?.id ?? ''} onChange={(event) => onUpdateSession?.({ formTopicId: event.target.value || undefined })}
+          className="mt-1 block w-full rounded-xl border border-[#F3EAEF] bg-white px-3 py-2">
+          <option value="">Qualquer subtópico</option>
+          {formTopics.filter((topic) => topic.id === formTopic?.id || normalize(topic.title).includes(normalize(topicSearch)))
+            .map((topic) => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+
+  const matchingDeckCards = flashcards.filter((card) =>
+    (!deckSubjects.length || deckSubjects.includes(card.subjectId)) &&
+    (!deckTopics.length || deckTopics.includes(JSON.stringify([card.subjectId, card.topicId])))
+  );
+  const loadFilteredDeck = () => {
+    const ids = matchingDeckCards.map((card) => card.id);
+    if (shuffleDeck) {
+      for (let index = ids.length - 1; index > 0; index--) {
+        const next = Math.floor(Math.random() * (index + 1));
+        [ids[index], ids[next]] = [ids[next], ids[index]];
+      }
+    }
+    onUpdateSession?.({
+      selectedDeckId: deckSubjects.length === 1 ? deckSubjects[0] : 'all',
+      activeBatteryIds: ids,
+      activeBatteryLabel: shuffleDeck ? 'Baralho aleatório' : 'Baralho filtrado',
+      batteryReviewedIds: [],
+    });
+    setShowDeckFilters(false);
+    reviewStageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     <div className="space-y-8">
@@ -700,6 +776,58 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
           <div className="flex gap-2">
             <button type="button" onClick={() => openDeckDialog('rename')} className="rounded-xl border px-3 py-2 text-xs">Editar</button>
             <button type="button" onClick={() => openDeckDialog('delete')} className="rounded-xl border px-3 py-2 text-xs text-rose-700">Excluir</button>
+          </div>
+        )}
+        <button type="button" onClick={() => setShowDeckFilters(!showDeckFilters)} aria-expanded={showDeckFilters}
+          className="rounded-xl border border-[#F3EAEF] bg-white px-3 py-2 text-xs font-semibold">
+          Carregar baralho
+        </button>
+        {showDeckFilters && (
+          <div className="w-full space-y-3 rounded-xl border border-[#F3EAEF] bg-[#FFFDFB] p-4 text-sm">
+            <fieldset>
+              <legend className="font-semibold">Disciplinas</legend>
+              <div className="mt-2 flex max-h-32 flex-wrap gap-x-4 gap-y-2 overflow-auto">
+                {subjects.map((subject) => (
+                  <label key={subject.id} className="flex items-center gap-2">
+                    <input type="checkbox" checked={deckSubjects.includes(subject.id)} onChange={() => {
+                      const next = toggleSelection(deckSubjects, subject.id);
+                      setDeckSubjects(next);
+                      if (next.length) setDeckTopics(deckTopics.filter((key) => next.includes(JSON.parse(key)[0])));
+                    }} />
+                    {subject.name}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend className="font-semibold">Subtópicos</legend>
+              <input aria-label="Buscar subtópicos para o baralho" type="search" value={deckTopicSearch}
+                onChange={(event) => setDeckTopicSearch(event.target.value)} placeholder="Buscar subtópicos"
+                className="my-2 w-full rounded-xl border border-[#F3EAEF] bg-white px-3 py-2" />
+              <div className="max-h-40 space-y-2 overflow-auto">
+                {subjects.filter((subject) => !deckSubjects.length || deckSubjects.includes(subject.id)).flatMap((subject) =>
+                  subject.topics.filter((topic) => normalize(topic.title).includes(normalize(deckTopicSearch))).map((topic) => {
+                    const key = JSON.stringify([subject.id, topic.id]);
+                    return (
+                      <label key={key} className="flex items-start gap-2">
+                        <input type="checkbox" className="mt-1" checked={deckTopics.includes(key)}
+                          onChange={() => setDeckTopics(toggleSelection(deckTopics, key))} />
+                        <span>{subject.name} · {topic.title}</span>
+                      </label>
+                    );
+                  })
+                )}
+              </div>
+            </fieldset>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={shuffleDeck} onChange={(event) => setShuffleDeck(event.target.checked)} />
+              Misto / ordem aleatória
+            </label>
+            <p className="text-xs text-[#7D707B]">Sem seleção, entram todos os cartões. Cartões sem subtópico entram no filtro por disciplina.</p>
+            <button type="button" disabled={!matchingDeckCards.length} onClick={loadFilteredDeck}
+              className="rounded-full bg-[#9333EA] px-4 py-2 text-xs font-semibold text-white disabled:opacity-45">
+              Carregar {matchingDeckCards.length} cartão(ões)
+            </button>
           </div>
         )}
         <dialog ref={deckDialog} aria-labelledby="deck-dialog-title" onClose={() => setDeckAction(null)} className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-[#F3EAEF] bg-white p-5 text-[#3B323A] backdrop:bg-black/40">
@@ -799,6 +927,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                   {/* Disciplina de destino */}
                   <div>
                     {renderDestination("Matéria de Destino da Bateria")}
+                    {renderTopic()}
                   </div>
 
                   {/* Formato e Quantidade */}
@@ -852,7 +981,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                         htmlFor="ai-fc-source"
                         className="text-xs font-semibold text-[#7D707B]"
                       >
-                        Cole seu material de estudos
+                        {formTopic ? 'Material de estudos (opcional)' : 'Cole seu material de estudos'}
                       </label>
                       <span className="tabular-nums text-[11px] text-[#7D707B]">
                         {aiContent.trim().length} caracteres
@@ -878,7 +1007,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                   <button
                     type="button"
                     onClick={handleGenerateAIFlashcards}
-                    disabled={aiLoading || aiContent.trim().length < 20}
+                    disabled={aiLoading || (!formTopic && aiContent.trim().length < 20)}
                     className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#9333EA] py-3 text-sm font-semibold text-white hover:bg-[#7E22CE] disabled:opacity-45 transition-colors shadow-sm cursor-pointer"
                   >
                     {aiLoading ? (
@@ -1124,6 +1253,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
             {/* Subject Color Buttons */}
             <div>
               {renderDestination("Matéria do Direito")}
+              {renderTopic()}
             </div>
 
             {/* Card Type Switcher */}
@@ -1492,13 +1622,16 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                 Bateria Concluída!
               </h3>
               <p className="text-sm text-[#7D707B] max-w-md mx-auto">
-                Você revisou todos os {activeBatteryCards.length} cartão(ões) desta bateria gerada e os intervalos SRS já foram salvos no seu baralho.
+                Você revisou todos os {activeBatteryCards.length} cartão(ões) desta bateria e os intervalos SRS já foram salvos no seu baralho.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 {activeBatteryCards.length > 0 && isAdmin && (
                   <button
                     type="button"
-                    onClick={() => onResetDeckReviewsToday(selectedDeckId, activeBatteryIds)}
+                    onClick={() => {
+                      if (batteryReviewedIds) onUpdateSession?.({ batteryReviewedIds: [] });
+                      else onResetDeckReviewsToday(selectedDeckId, activeBatteryIds);
+                    }}
                     className="inline-flex items-center gap-2 rounded-full bg-[#F3E8FF] px-5 py-2.5 text-xs font-semibold text-[#581C87] hover:bg-[#E9D5FF] cursor-pointer"
                   >
                     <RotateCw className="h-3.5 w-3.5" /> Praticar Bateria Novamente
@@ -1626,6 +1759,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
               e.preventDefault();
               onUpdateFlashcard(editingCard.id, {
                 subjectId: editingCard.subjectId,
+                topicId: editingCard.topicId,
                 type: editingCard.type,
                 front: editingCard.front,
                 back: editingCard.back,
@@ -1654,7 +1788,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                 <select
                   value={editingCard.subjectId}
                   onChange={(e) =>
-                    setEditingCard({ ...editingCard, subjectId: e.target.value })
+                    setEditingCard({ ...editingCard, subjectId: e.target.value, topicId: undefined })
                   }
                   className="w-full rounded-xl border border-[#F3EAEF] px-3 py-2 text-xs"
                 >
@@ -1682,6 +1816,18 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                 </select>
               </div>
             </div>
+
+            <label className="block text-xs font-semibold text-[#7D707B]">
+              Subtópico
+              <select value={editingCard.topicId ?? ''}
+                onChange={(event) => setEditingCard({ ...editingCard, topicId: event.target.value || undefined })}
+                className="mt-1 block w-full rounded-xl border border-[#F3EAEF] bg-white px-3 py-2">
+                <option value="">Sem subtópico</option>
+                {subjects.find((subject) => subject.id === editingCard.subjectId)?.topics.map((topic) =>
+                  <option key={topic.id} value={topic.id}>{topic.title}</option>
+                )}
+              </select>
+            </label>
 
             <div>
               <label className="block text-xs font-semibold text-[#7D707B] mb-1">
