@@ -10,6 +10,7 @@ import {
   Palette,
   Eye,
   Settings,
+  X,
 } from 'lucide-react';
 import { AppTab, NotificationSettings } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -48,7 +49,7 @@ const NAV_ITEMS: Array<{ id: AppTab; label: string }> = [
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onSelectTab,
-  pendingNotificationsCount,
+  pendingNotificationsCount: totalPending,
   overdueTasksCount,
   srsDueTodayCount,
   dailyQuestionsDone,
@@ -80,6 +81,58 @@ export const Header: React.FC<HeaderProps> = ({
   }, [notifOpen]);
 
   const remainingQuestions = Math.max(0, dailyQuestionGoal - dailyQuestionsDone);
+  const today = new Date().toDateString();
+  const storageKey = 'laurea-dismissed-reminders';
+  const [dismissed, setDismissed] = useState<{ day: string; items: Record<string, number> }>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      if (saved?.day === today && saved.items) return saved;
+    } catch {
+      // Keep the panel usable when browser storage is unavailable.
+    }
+    return { day: today, items: {} };
+  });
+  const reminders = [
+    {
+      id: 'reviews', label: 'revisões SRS', version: srsDueTodayCount, pending: srsDueTodayCount,
+      title: `Revisões SRS para Hoje: ${srsDueTodayCount}`,
+      description: 'Clique para abrir sua fila de repetição espaçada.',
+      Icon: CalendarCheck2, style: 'bg-[#F3E8FF]/60', iconStyle: 'text-[#9333EA]',
+      navigate: onNavigateToSRS,
+    },
+    {
+      id: 'overdue', label: 'tarefas em atraso', version: overdueTasksCount, pending: overdueTasksCount,
+      title: `${overdueTasksCount} tarefa(s) em atraso`,
+      description: 'Use o Modo Atraso no calendário para redistribuir sem perder o prazo.',
+      Icon: AlertTriangle, style: 'bg-[#FCE7F3]/70', iconStyle: 'text-[#EC4899]',
+      navigate: onNavigateToOverdue,
+    },
+    {
+      id: 'goal', label: 'meta de questões', version: dailyQuestionGoal, pending: Number(remainingQuestions > 0),
+      title: `Meta de Questões: ${dailyQuestionsDone}/${dailyQuestionGoal} hoje`,
+      description: remainingQuestions > 0
+        ? `Faltam ${remainingQuestions} questões para bater a meta diária.`
+        : 'Meta diária de questões concluída.',
+      Icon: CheckCircle2, style: 'bg-[#FEF9C3]/65', iconStyle: 'text-[#EAB308]',
+    },
+  ].filter(({ id, pending }) => id !== 'overdue' || pending > 0);
+  const dismissedToday = dismissed.day === today ? dismissed.items : {};
+  const visibleReminders = reminders.filter(({ id, version }) => version > (dismissedToday[id] ?? -1));
+  const pendingNotificationsCount = totalPending - reminders
+    .filter(({ id, version }) => version <= (dismissedToday[id] ?? -1))
+    .reduce((count, reminder) => count + reminder.pending, 0);
+
+  const dismissReminders = (selected: typeof reminders) => {
+    const items = { ...dismissedToday };
+    for (const { id, version } of selected) items[id] = version;
+    const next = { day: today, items };
+    setDismissed(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      // The current panel still reflects the dismissal.
+    }
+  };
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#F3EAEF] bg-[#FFFDFB]/90 backdrop-blur-md">
@@ -168,65 +221,59 @@ export const Header: React.FC<HeaderProps> = ({
                   <h3 className="font-editorial text-lg font-semibold text-[#3B323A]">
                     Central de Lembretes
                   </h3>
-                  <span className="tabular-nums text-xs font-medium text-[#7D707B]">
-                    {pendingNotificationsCount} ativo(s)
-                  </span>
+                  {visibleReminders.length > 0 && (
+                    <button
+                      type="button"
+                      className="rounded-lg px-2 py-1 text-xs font-semibold text-[#9D174D] hover:bg-[#FCE7F3]"
+                      onClick={() => {
+                        if (window.confirm('Limpar todos os lembretes desta lista?')) {
+                          dismissReminders(visibleReminders);
+                        }
+                      }}
+                    >
+                      Limpar tudo
+                    </button>
+                  )}
                 </div>
 
                 <div className="mt-3 space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNotifOpen(false);
-                      onNavigateToSRS();
-                    }}
-                    className="w-full flex items-start gap-3 rounded-2xl bg-[#F3E8FF]/60 p-3 text-left hover:bg-[#F3E8FF] transition-colors cursor-pointer"
-                  >
-                    <CalendarCheck2 className="h-4 w-4 text-[#9333EA] mt-0.5 shrink-0" />
-                    <div>
-                      <p className="text-xs font-semibold text-[#3B323A]">
-                        Revisões SRS para Hoje: {srsDueTodayCount}
-                      </p>
-                      <p className="text-[11px] text-[#7D707B] mt-0.5">
-                        Clique para abrir sua fila de repetição espaçada.
-                      </p>
-                    </div>
-                  </button>
-
-                  {overdueTasksCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNotifOpen(false);
-                        onNavigateToOverdue();
-                      }}
-                      className="w-full flex items-start gap-3 rounded-2xl bg-[#FCE7F3]/70 p-3 text-left hover:bg-[#FCE7F3] transition-colors cursor-pointer"
-                    >
-                      <AlertTriangle className="h-4 w-4 text-[#EC4899] mt-0.5 shrink-0" />
-                      <div>
-                        <p className="text-xs font-semibold text-[#3B323A]">
-                          {overdueTasksCount} tarefa(s) em atraso
-                        </p>
-                        <p className="text-[11px] text-[#7D707B] mt-0.5">
-                          Use o Modo Atraso no calendário para redistribuir sem perder o prazo.
-                        </p>
-                      </div>
-                    </button>
+                  {visibleReminders.length === 0 && (
+                    <p role="status" className="py-2 text-xs text-[#7D707B]">Nenhuma notificação na lista.</p>
                   )}
-
-                  <div className="flex items-start gap-3 rounded-2xl bg-[#FEF9C3]/65 p-3">
-                    <CheckCircle2 className="h-4 w-4 text-[#EAB308] mt-0.5 shrink-0" />
-                    <div>
-                      <p className="text-xs font-semibold text-[#3B323A]">
-                        Meta de Questões: {dailyQuestionsDone}/{dailyQuestionGoal} hoje
-                      </p>
-                      <p className="text-[11px] text-[#7D707B] mt-0.5">
-                        {remainingQuestions > 0
-                          ? `Faltam ${remainingQuestions} questões para bater a meta diária.`
-                          : 'Meta diária de questões concluída.'}
-                      </p>
-                    </div>
-                  </div>
+                  {visibleReminders.map((reminder) => {
+                    const { id, label, title, description, Icon, style, iconStyle, navigate } = reminder;
+                    return (
+                      <div key={id} className={`flex items-start gap-2 rounded-2xl p-3 ${style}`}>
+                        <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${iconStyle}`} aria-hidden="true" />
+                        <div className="min-w-0 flex-1">
+                          {navigate ? (
+                            <button
+                              type="button"
+                              className="text-left text-xs font-semibold text-[#3B323A] hover:underline"
+                              onClick={() => {
+                                setNotifOpen(false);
+                                navigate();
+                              }}
+                            >
+                              {title}
+                            </button>
+                          ) : (
+                            <p className="text-xs font-semibold text-[#3B323A]">{title}</p>
+                          )}
+                          <p className="mt-0.5 text-[11px] text-[#7D707B]">{description}</p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Limpar lembrete de ${label}`}
+                          title="Limpar lembrete"
+                          className="shrink-0 rounded-lg p-1.5 text-[#7D707B] hover:bg-white hover:text-[#9D174D]"
+                          onClick={() => dismissReminders([reminder])}
+                        >
+                          <X className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {/* Preferences */}
