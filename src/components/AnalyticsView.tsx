@@ -463,11 +463,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         </p>
       </div>
 
-      <section className="laurea-card p-4 sm:p-6" aria-labelledby="daily-activity-title">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="daily-activity-title" className="font-editorial text-xl font-semibold text-[#3B323A]">
-            Atividades por dia
-          </h2>
+      <details open className="laurea-card group/daily p-4 sm:p-6" aria-labelledby="daily-activity-title">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#9333EA] [&::-webkit-details-marker]:hidden">
+          <h2 id="daily-activity-title" className="font-editorial text-xl font-semibold text-[#3B323A]">Atividades por dia</h2>
+          <span className="text-xs font-semibold text-[#7D707B] group-open/daily:hidden">Expandir</span>
+          <span className="hidden text-xs font-semibold text-[#7D707B] group-open/daily:inline">Recolher</span>
+        </summary>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-xs font-semibold">
             Data
             <input
@@ -499,7 +501,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             {activityDate ? 'Nenhuma atividade registrada nesta data.' : 'Selecione uma data.'}
           </p>
         )}
-      </section>
+      </details>
 
       {/* Top 5 Topics */}
       <section className="laurea-card p-6">
