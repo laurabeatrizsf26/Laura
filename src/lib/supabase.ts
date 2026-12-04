@@ -11,8 +11,13 @@ const readStored = (key: string) => {
     return '';
   }
 };
-const storedUrl = readStored('laurea_supabase_url') || (env.VITE_SUPABASE_URL || '').trim();
-const storedKey = readStored('laurea_supabase_anon_key') || (env.VITE_SUPABASE_ANON_KEY || '').trim();
+const isProductionSite = typeof window !== 'undefined' && window.location.origin === 'https://laurea-stud.netlify.app';
+const configuredUrl = (env.VITE_SUPABASE_URL || '').trim();
+const configuredKey = (env.VITE_SUPABASE_ANON_KEY || '').trim();
+const storedUrl = isProductionSite
+  ? (configuredUrl.replace(/\/$/, '') === 'https://bxqakcfivzwiapimiclv.supabase.co' ? configuredUrl : '')
+  : readStored('laurea_supabase_url') || configuredUrl;
+const storedKey = isProductionSite ? configuredKey : readStored('laurea_supabase_anon_key') || configuredKey;
 
 const isValidUrl = (url: string) => {
   if (!url) return false;
@@ -43,8 +48,8 @@ export const isSupabaseConfigured = Boolean(
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
       auth: {
-        persistSession: false,
-        autoRefreshToken: false,
+        persistSession: isProductionSite,
+        autoRefreshToken: isProductionSite,
         detectSessionInUrl: false,
       },
     })
@@ -150,6 +155,10 @@ export const CLIENT_SESSION_ID =
     : 'server';
 
 let activeRealtimeChannel: ReturnType<SupabaseClient['channel']> | null = null;
+let authenticatedSync = false;
+supabase?.auth.onAuthStateChange((_event, session) => {
+  authenticatedSync = isProductionSite && Boolean(session);
+});
 
 /**
  * Subscribes to real-time changes in the laurea_workspace table and instant broadcast channels.
@@ -174,7 +183,10 @@ export function subscribeToCloudWorkspace(
   }
 
   const channel = supabase
-    .channel(`laurea_realtime_sync_${RECORD_ID}`)
+    .channel(
+      authenticatedSync ? `laurea_private_sync_${RECORD_ID}` : `laurea_realtime_sync_${RECORD_ID}`,
+      { config: { private: authenticatedSync } }
+    )
     .on(
       'postgres_changes',
       {
