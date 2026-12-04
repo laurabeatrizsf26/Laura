@@ -58,6 +58,7 @@ export interface Subject {
   weight: number; // 1 to 5
   difficulty: DifficultyLevel;
   topics: Topic[];
+  unassignedFlashcardQuestions?: { total: number; correct: number };
 }
 
 export type CalendarEventType = 'estudo' | 'questoes' | 'revisao' | 'simulado' | 'prova';
