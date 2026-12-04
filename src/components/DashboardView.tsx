@@ -477,12 +477,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </section>
 
       {/* Fila de Execução de Hoje */}
-      <section className="laurea-card p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#F3EAEF]">
+      <details open className="laurea-card group/daily p-6">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#9333EA] [&::-webkit-details-marker]:hidden">
+          <h2 className="font-editorial text-xl font-semibold text-[#3B323A]">Fila de Execução de Hoje</h2>
+          <span className="text-xs font-semibold text-[#7D707B] group-open/daily:hidden">Expandir</span>
+          <span className="hidden text-xs font-semibold text-[#7D707B] group-open/daily:inline">Recolher</span>
+        </summary>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mt-3 pb-4 border-b border-[#F3EAEF]">
           <div>
-            <h2 className="font-editorial text-xl font-semibold text-[#3B323A]">
-              Fila de Execução de Hoje
-            </h2>
             <p className="text-xs text-[#7D707B] mt-0.5">
               Estudos agendados e revisões SRS vencendo hoje ({formatDatePTBR(today)})
             </p>
@@ -626,7 +628,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </>
           )}
         </div>
-      </section>
+      </details>
 
       {/* Universal Quick Edit Modal for Dashboard Fields */}
       {activeEditor && (
