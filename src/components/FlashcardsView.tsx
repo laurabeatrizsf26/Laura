@@ -292,7 +292,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
         found > 0
           ? {
               count: found,
-              notice: `"${file.name}" carregado: ${found} cartão(ões) encontrados. Confira a matéria de destino e clique em Processar e Importar.`,
+              notice: `"${file.name}" carregado: ${found} cartão(ões) encontrados. Confira a disciplina, selecione um subtópico se quiser e clique em Processar e Importar.`,
             }
           : {
               count: 0,
@@ -325,6 +325,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
     onAddFlashcardsBatch(
       parsed.map((item) => ({
         subjectId: formSubjectId,
+        topicId: formTopic?.id,
         type: item.type,
         front: item.front,
         back: item.back,
@@ -1183,7 +1184,8 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
               ) : creatorMode === 'anki' ? (
                 <div className="mt-5 space-y-4">
                   <div>
-                    {renderDestination("Matéria de Destino")}
+                    {renderDestination("Disciplina de destino")}
+                    {renderTopic()}
                   </div>
 
                   <div>
