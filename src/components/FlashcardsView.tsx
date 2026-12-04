@@ -274,6 +274,8 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
 
   // Anki import state
   const [ankiText, setAnkiText] = useState('');
+  const [ankiTopicId, setAnkiTopicId] = useState('');
+  const ankiTopic = formTopics.find((topic) => topic.id === ankiTopicId);
   const [ankiImportMsg, setAnkiImportMsg] = useState<
     { count: number; error?: string; notice?: string } | null
   >(null);
@@ -325,7 +327,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
     onAddFlashcardsBatch(
       parsed.map((item) => ({
         subjectId: formSubjectId,
-        topicId: formTopic?.id,
+        topicId: ankiTopic?.id,
         type: item.type,
         front: item.front,
         back: item.back,
@@ -644,14 +646,17 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
       <select
         className="mt-2 block w-full max-w-md rounded-xl border border-[#F3EAEF] bg-white px-3 py-2"
         value={formSubjectId}
-        onChange={(event) => { setFormSubjectId(event.target.value); setTopicSearch(''); }}
+        onChange={(event) => { setFormSubjectId(event.target.value); setTopicSearch(''); setAnkiTopicId(''); }}
       >
         {subjects.map((subject) => <option key={subject.id} value={subject.id}>{subject.name}</option>)}
       </select>
     </label>
   );
 
-  const renderTopic = () => (
+  const renderTopic = (
+    selectedTopicId = formTopic?.id,
+    onSelectTopic = (id: string) => onUpdateSession?.({ formTopicId: id || undefined }),
+  ) => (
     <div className="space-y-2">
       <label className="block text-xs font-semibold text-[#7D707B]">
         Buscar subtópico
@@ -660,10 +665,10 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
       </label>
       <label className="block text-xs font-semibold text-[#7D707B]">
         Subtópico
-        <select value={formTopic?.id ?? ''} onChange={(event) => onUpdateSession?.({ formTopicId: event.target.value || undefined })}
+        <select value={selectedTopicId ?? ''} onChange={(event) => onSelectTopic(event.target.value)}
           className="mt-1 block w-full rounded-xl border border-[#F3EAEF] bg-white px-3 py-2">
           <option value="">Qualquer subtópico</option>
-          {formTopics.filter((topic) => topic.id === formTopic?.id || normalize(topic.title).includes(normalize(topicSearch)))
+          {formTopics.filter((topic) => topic.id === selectedTopicId || normalize(topic.title).includes(normalize(topicSearch)))
             .map((topic) => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
         </select>
       </label>
@@ -1185,7 +1190,7 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
                 <div className="mt-5 space-y-4">
                   <div>
                     {renderDestination("Disciplina de destino")}
-                    {renderTopic()}
+                    {renderTopic(ankiTopic?.id ?? '', setAnkiTopicId)}
                   </div>
 
                   <div>
