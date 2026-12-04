@@ -2491,8 +2491,12 @@ export function App() {
     showToast('Flashcard removido do baralho.');
   };
 
-  const handleRateFlashcard = (id: string, rating: FlashcardRating) => {
+  const handleRateFlashcard = (id: string, rating: FlashcardRating, elapsedSeconds = 0) => {
     const nowMs = Date.now();
+    const durationSeconds = Math.max(0, Math.round(elapsedSeconds));
+    const correct = rating === 'errei' ? 0 : 1;
+    const dateISO = getTodayISO();
+    const durationLabel = `${Math.floor(durationSeconds / 60)}min ${durationSeconds % 60}s`;
     let nextMs = nowMs;
     let label = '';
     let ratingLabel = '';
@@ -2518,9 +2522,32 @@ export function App() {
 
     setWorkspace((prev) => {
       const card = (prev.flashcards ?? []).find((c) => c.id === id);
-      const sub = card ? prev.subjects.find((s) => s.id === card.subjectId) : undefined;
+      if (!card) return prev;
+      const sub = prev.subjects.find((s) => s.id === card.subjectId);
+      const topic = sub?.topics.find((t) => t.id === card.topicId);
       return {
         ...prev,
+        todayQuestionsDone: prev.todayQuestionsDone + 1,
+        subjects: prev.subjects.map((subject) => {
+          if (subject.id !== card.subjectId) return subject;
+          if (!topic) {
+            return {
+              ...subject,
+              unassignedFlashcardQuestions: {
+                total: (subject.unassignedFlashcardQuestions?.total ?? 0) + 1,
+                correct: (subject.unassignedFlashcardQuestions?.correct ?? 0) + correct,
+              },
+            };
+          }
+          return {
+            ...subject,
+            topics: subject.topics.map((entry) => entry.id === topic.id ? {
+              ...entry,
+              questionsTotal: entry.questionsTotal + 1,
+              questionsCorrect: entry.questionsCorrect + correct,
+            } : entry),
+          };
+        }),
         flashcards: (prev.flashcards ?? []).map((c) =>
           c.id === id
             ? {
@@ -2531,16 +2558,19 @@ export function App() {
               }
             : c
         ),
-        activityLogs: card
-          ? prependActivityLog(prev.activityLogs, {
-              category: 'flashcards',
-              action: 'Flashcard revisado (Anki)',
-              details: `${card.front.slice(0, 75)}${card.front.length > 75 ? '...' : ''}`,
-              subjectId: sub?.id,
-              subjectName: sub?.name,
-              metricLabel: ratingLabel,
-            })
-          : prev.activityLogs,
+        activityLogs: prependActivityLog(prev.activityLogs, {
+          category: 'questoes',
+          action: 'Revisão de flashcard',
+          details: [sub?.name, topic?.title, card.front.slice(0, 75)].filter(Boolean).join(' · '),
+          subjectId: card.subjectId,
+          subjectName: sub?.name,
+          topicId: topic?.id,
+          dateISO,
+          timestamp: new Date(nowMs).toISOString(),
+          modality: 'revisao',
+          durationSeconds,
+          metricLabel: `${correct}/1 acerto · ${ratingLabel} · ${durationLabel}`,
+        }),
       };
     });
     showToast(label);
