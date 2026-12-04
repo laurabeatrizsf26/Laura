@@ -101,8 +101,9 @@ export function getSubjectQuestionStats(
   }
 
   const topics = scopedTopics ?? subject.topics;
-  let sysTotal = 0;
-  let sysCorrect = 0;
+  const unassigned = scopedTopics ? undefined : subject.unassignedFlashcardQuestions;
+  let sysTotal = unassigned?.total ?? 0;
+  let sysCorrect = unassigned?.correct ?? 0;
   for (const t of topics) {
     sysTotal += Math.max(0, t.questionsTotal);
     sysCorrect += Math.max(0, t.questionsCorrect);
@@ -140,7 +141,7 @@ export function computeWorkspaceQuestionStats(
   for (const sub of subjects) {
     const relevantTopics = allowedTopicIds
       ? sub.topics.filter((t) => allowedTopicIds.has(t.id))
-      : sub.topics;
+      : undefined;
     const breakdown = getSubjectQuestionStats(workspace, sub, relevantTopics);
     bySubject[sub.id] = breakdown;
 
