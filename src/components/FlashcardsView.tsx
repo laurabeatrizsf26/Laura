@@ -45,7 +45,7 @@ interface FlashcardsViewProps {
   ) => Flashcard[];
   onUpdateFlashcard: (id: string, patch: Partial<Flashcard>) => void;
   onDeleteFlashcard: (id: string) => void;
-  onRateFlashcard: (id: string, rating: FlashcardRating) => void;
+  onRateFlashcard: (id: string, rating: FlashcardRating, elapsedSeconds: number) => void;
   onResetDeckReviewsToday: (subjectId: string | 'all', cardIds?: string[]) => void;
   isAdmin?: boolean;
 }
@@ -412,10 +412,42 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
 
   const currentCard: Flashcard | undefined = dueQueue[0];
 
-  // Reset flip state when active card changes
+  const reviewClock = useRef({ startedAt: null as number | null, elapsedMs: 0, submitted: false });
+  const [reviewSeconds, setReviewSeconds] = useState(0);
+
   useEffect(() => {
     setIsFlipped(false);
-  }, [currentCard?.id]);
+    setReviewSeconds(0);
+    const clock = { startedAt: null as number | null, elapsedMs: 0, submitted: false };
+    reviewClock.current = clock;
+    const stage = reviewStageRef.current;
+    if (!currentCard?.id || !isAdmin || !stage) return;
+
+    let isOnScreen = false;
+    const syncClock = () => {
+      const now = performance.now();
+      if (isOnScreen && !document.hidden && !clock.submitted) {
+        clock.startedAt ??= now;
+      } else if (clock.startedAt !== null) {
+        clock.elapsedMs += now - clock.startedAt;
+        clock.startedAt = null;
+      }
+      const runningMs = clock.startedAt === null ? 0 : now - clock.startedAt;
+      setReviewSeconds(Math.floor((clock.elapsedMs + runningMs) / 1000));
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      isOnScreen = entry.isIntersecting;
+      syncClock();
+    });
+    observer.observe(stage);
+    document.addEventListener('visibilitychange', syncClock);
+    const interval = window.setInterval(syncClock, 1000);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', syncClock);
+      window.clearInterval(interval);
+    };
+  }, [currentCard?.id, currentCard?.reviewsCount, isAdmin]);
 
   // Spacebar shortcut to flip card (ignoring inputs/textareas)
   useEffect(() => {
@@ -479,9 +511,14 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
   };
 
   const handleRate = (rating: FlashcardRating) => {
-    if (!currentCard) return;
+    const clock = reviewClock.current;
+    if (!currentCard || clock.submitted) return;
+    const runningMs = clock.startedAt === null ? 0 : performance.now() - clock.startedAt;
+    clock.elapsedMs += runningMs;
+    clock.startedAt = null;
+    clock.submitted = true;
     setIsFlipped(false);
-    onRateFlashcard(currentCard.id, rating);
+    onRateFlashcard(currentCard.id, rating, clock.elapsedMs / 1000);
     if (batteryReviewedIds) {
       onUpdateSession?.({ batteryReviewedIds: [...batteryReviewedIds, currentCard.id] });
     }
@@ -1439,6 +1476,11 @@ export const FlashcardsView: React.FC<FlashcardsViewProps> = ({
               <span className="tabular-nums text-[#3B323A]">
                 {dueQueue.length} carta(s) restante(s) {activeBatteryIds !== null ? 'na bateria' : 'hoje'}
               </span>
+              {currentCard && isAdmin && (
+                <span className="ml-2 text-xs tabular-nums text-[#7D707B]" role="timer" aria-label="Tempo do cartão">
+                  {Math.floor(reviewSeconds / 60)}:{String(reviewSeconds % 60).padStart(2, '0')}
+                </span>
+              )}
             </span>
             <span className="text-xs text-[#7D707B]">
               Clique no cartão ou aperte <kbd className="rounded border border-[#F3EAEF] bg-white px-1.5 py-0.5 text-[11px] font-semibold">Espaço</kbd> para virar
